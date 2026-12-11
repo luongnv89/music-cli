@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
+
+from music_cli.ai_model_catalog import ACE_MUSIC_V1_FLASH_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -77,10 +80,12 @@ class ModelConfig:
         Returns:
             ModelConfig instance.
         """
+        model_type = data.get("model_type", "musicgen")
+        default_hf_id = model_id if model_type == "remote" else f"facebook/{model_id}"
         return cls(
             id=model_id,
-            hf_model_id=data.get("hf_model_id", f"facebook/{model_id}"),
-            model_type=data.get("model_type", "musicgen"),
+            hf_model_id=data.get("hf_model_id", default_hf_id),
+            model_type=model_type,
             revision=data.get("revision"),
             description=data.get("description", ""),
             expected_size_gb=data.get("expected_size_gb", 0.0),
@@ -287,6 +292,7 @@ DEFAULT_AI_MODELS_CONFIG: dict[str, Any] = {
             "tokens_per_second": 50,
             "enabled": True,
         },
+        "ace-music-v1-flash": deepcopy(ACE_MUSIC_V1_FLASH_MODEL),
         # MiniMax models (MiniMaxAI) - lyrics-conditioned music generation
         "minimax-music3": {
             "hf_model_id": "MiniMaxAI/MiniMax-Music3",

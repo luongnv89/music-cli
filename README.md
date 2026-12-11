@@ -199,7 +199,7 @@ Yes. The latest release is v0.12.0 (`music_cli/__init__.py:3`). Check the [chang
 Absolutely. Run `mc radio add` or edit `~/.config/music-cli/radios.txt` directly. Format: `Station Name|stream-url`.
 
 **What AI models are supported?**
-MusicGen (small/medium/large/melody), AudioLDM (small/large), Bark (standard/small), and the optional lyrics-conditioned MiniMax Music 3 model. See the [AI Playbook](docs/AI_PLAYBOOK.md) for examples and tips.
+MusicGen (small/medium/large/melody), AudioLDM (small/large), Bark (standard/small), optional lyrics-conditioned MiniMax Music 3, and remote endpoint-managed profiles such as ACE Music V1 Flash. See the [AI Playbook](docs/AI_PLAYBOOK.md) and [ACE Music guide](docs/ACE_MUSIC.md) for examples and tips.
 
 ## Start Coding with Music
 
@@ -219,6 +219,7 @@ curl -fsSL https://raw.githubusercontent.com/luongnv89/music-cli/main/install.sh
 |----------|-------------|
 | [User Guide](docs/user-guide.md) | Complete usage instructions |
 | [AI Playbook](docs/AI_PLAYBOOK.md) | AI music generation guide with examples |
+| [ACE Music](docs/ACE_MUSIC.md) | Remote ACE Music V1 Flash setup and endpoint configuration |
 | [Architecture](docs/architecture.md) | System design and diagrams |
 | [Development](docs/development.md) | Contributing guide |
 | [Troubleshooting](docs/troubleshooting.md) | Validated fixes from runbook checks |
@@ -409,8 +410,9 @@ mc ai remove 2                          # Delete track #2
 | `bark` | Bark | Speech synthesis, audio with voice | ~5 GB |
 | `bark-small` | Bark | Faster speech synthesis | ~2 GB |
 | `minimax-music3` | MiniMax Music 3 | Lyrics-conditioned songs | ~24 GB |
+| `ace-music-v1-flash` | Remote | ACE Music V1 Flash endpoint, optional lyrics | endpoint-managed |
 
-Sizes are the expected download sizes from the model registry (`music_cli/sources/ai_models/model_config.py:240-363`).
+Sizes are the expected download sizes from the model registry (`music_cli/sources/ai_models/model_config.py`).
 
 ### AI Command Suite
 
@@ -427,7 +429,7 @@ Sizes are the expected download sizes from the model registry (`music_cli/source
 | `mc ai remove <num>` | Delete track and audio file |
 
 ### AI Features
-- **Multiple models** — MusicGen, AudioLDM, Bark, and optional MiniMax Music 3
+- **Multiple models** — MusicGen, AudioLDM, Bark, optional MiniMax Music 3, and configurable remote endpoints
 - **Smart caching** — LRU cache keeps up to 2 models in memory (configurable)
 - **Download progress** — Progress bar shown during model downloads
 - **GPU memory management** — Automatic cleanup when switching models

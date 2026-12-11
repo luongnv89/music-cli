@@ -47,6 +47,11 @@ class ModelInfo:
     max_duration: int
     revision: str | None = None
 
+    @property
+    def is_remote(self) -> bool:
+        """Whether the model is served by a remote endpoint."""
+        return self.model_type == "remote"
+
 
 class ModelManager:
     """Manages AI model operations.
@@ -84,8 +89,8 @@ class ModelManager:
         for model_id, model in models_config.items():
             hf_model_id = model.hf_model_id
 
-            # Check if downloaded
-            cached = cache_info.get(hf_model_id)
+            # Remote models are managed by their service, not the HF cache.
+            cached = None if model.model_type == "remote" else cache_info.get(hf_model_id)
             is_downloaded = cached is not None
             cached_size_gb = cached.size_gb if cached else None
 
@@ -106,7 +111,7 @@ class ModelManager:
             )
 
         # Sort by model_type, then by id
-        type_order = {"musicgen": 0, "audioldm": 1, "bark": 2, "minimax_music3": 3}
+        type_order = {"musicgen": 0, "remote": 1, "audioldm": 2, "bark": 3, "minimax_music3": 4}
         result.sort(key=lambda m: (type_order.get(m.model_type, 99), m.id))
 
         return result
@@ -163,6 +168,9 @@ class ModelManager:
         if model is None:
             return False, f"Model '{model_id}' not found"
 
+        if model.is_remote:
+            return False, f"Model '{model_id}' is remote-managed; no local download is needed"
+
         if not hf_cache.is_available():
             return (
                 False,
@@ -194,6 +202,13 @@ class ModelManager:
         model = self.get_model(model_id)
         if model is None:
             return False, f"Unknown model '{model_id}'", 0
+
+        if model.is_remote:
+            return (
+                False,
+                f"Model '{model_id}' is remote-managed; there is no local cache to delete",
+                0,
+            )
 
         if not hf_cache.is_available():
             return False, "HuggingFace Hub utilities not available", 0

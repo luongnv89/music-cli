@@ -70,6 +70,12 @@ def is_ai_available() -> bool:
     return _AI_AVAILABLE
 
 
+def is_remote_model(config: Any, model_id: str | None = None) -> bool:
+    """Return whether the selected configured model is endpoint-managed."""
+    model = config.get_ai_models_config().get_model(model_id)
+    return getattr(model, "model_type", None) == "remote"
+
+
 def _get_strategy_cache():
     """Get the LRU strategy cache with configured max size.
 
@@ -204,7 +210,9 @@ class AIGenerator:
 
     @property
     def available(self) -> bool:
-        """Check if AI generation is available."""
+        """Check whether the default generation path is available."""
+        if is_remote_model(self._config):
+            return True
         return is_ai_available()
 
     def get_default_model(self) -> str:
@@ -240,6 +248,39 @@ class AIGenerator:
             return None
         return configured_model
 
+    @staticmethod
+    def _filename_for(request: GenerationRequest) -> str:
+        """Build the collision-resistant output name shared by all generators."""
+        if request.filename is not None:
+            return request.filename
+        hash_input = f"{request.prompt}\0{request.lyrics or ''}{time.time()}"
+        short_hash = hashlib.md5(  # noqa: S324
+            hash_input.encode(), usedforsecurity=False
+        ).hexdigest()[:8]
+        return f"ai_music_{short_hash}.wav"
+
+    @staticmethod
+    def _track_for(
+        request: GenerationRequest,
+        output_path: Path,
+        duration: int,
+        model_id: str,
+        hf_model_id: str,
+    ) -> TrackInfo:
+        """Build generation metadata consistently for local and remote models."""
+        return TrackInfo(
+            source=str(output_path),
+            source_type="ai",
+            title=f"AI: {request.prompt[:40]}...",
+            metadata={
+                "prompt": request.prompt,
+                "duration": duration,
+                "model": model_id,
+                "hf_model_id": hf_model_id,
+                "lyrics": request.lyrics,
+            },
+        )
+
     def generate(self, request: GenerationRequest) -> TrackInfo | None:
         """Generate music from a text request.
 
@@ -250,19 +291,33 @@ class AIGenerator:
 
         Returns:
             TrackInfo for the generated audio, or None if generation failed.
-        """
-        if not is_ai_available():
-            logger.warning("AI dependencies not available")
-            return None
 
-        # Use default model if not specified
+        Raises:
+            RemoteAudioError: If a remote model reports a client-safe generation failure.
+        """
         model_id = request.model_id
         if model_id is None:
             model_id = self.get_default_model()
 
-        # Validate lyrics capabilities before loading a potentially large model.
         configured_model = self._validated_model_for(model_id, request.lyrics)
         if configured_model is None:
+            return None
+
+        filename = self._filename_for(request)
+        output_path = self.output_dir / filename
+
+        if getattr(configured_model, "model_type", None) == "remote":
+            from .remote_audio import generate_remote
+
+            duration = configured_model.clamp_duration(request.duration)
+            generate_remote(configured_model, request.prompt, duration, request.lyrics, output_path)
+            logger.info(f"Generated audio saved to: {output_path}")
+            return self._track_for(
+                request, output_path, duration, model_id, configured_model.hf_model_id
+            )
+
+        if not is_ai_available():
+            logger.warning("AI dependencies not available")
             return None
 
         # Get or create strategy for this model
@@ -295,33 +350,13 @@ class AIGenerator:
                 enhanced_prompt, duration, **generation_kwargs
             )
 
-            # Generate filename if not provided. Lyrics are part of the identity
-            # so two songs with the same prompt cannot collide.
-            filename = request.filename
-            if filename is None:
-                hash_input = f"{request.prompt}\0{request.lyrics or ''}{time.time()}"
-                short_hash = hashlib.md5(  # noqa: S324
-                    hash_input.encode(), usedforsecurity=False
-                ).hexdigest()[:8]
-                filename = f"ai_music_{short_hash}.wav"
-
             # Save to file
-            output_path = self.output_dir / filename
             scipy.io.wavfile.write(str(output_path), sample_rate, audio)
 
             logger.info(f"Generated audio saved to: {output_path}")
 
-            return TrackInfo(
-                source=str(output_path),
-                source_type="ai",
-                title=f"AI: {request.prompt[:40]}...",
-                metadata={
-                    "prompt": request.prompt,
-                    "duration": duration,
-                    "model": model_id,
-                    "hf_model_id": model_config.hf_model_id,
-                    "lyrics": request.lyrics,
-                },
+            return self._track_for(
+                request, output_path, duration, model_id, model_config.hf_model_id
             )
 
         except Exception as e:

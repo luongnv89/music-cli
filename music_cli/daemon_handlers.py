@@ -9,6 +9,7 @@ the :func:`handles` decorator; the registry is built at import time.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -17,11 +18,11 @@ from typing import TYPE_CHECKING, Any
 from .context.mood import MoodContext
 from .history import HistoryEntry
 from .player.base import TrackInfo
+from .sources.remote_audio import RemoteAudioError
 from .sources.youtube import is_youtube_url
 from .youtube_history import YouTubeHistoryEntry
 
 if TYPE_CHECKING:
-    import asyncio
     from collections.abc import Callable, Coroutine
 
     from .ai_tracks import AITracksManager
@@ -288,15 +289,17 @@ class PlaybackHandlers:
         Returns an error response dict when AI generation is unavailable.
         """
         try:
-            from .sources.ai_generator import AIGenerator, is_ai_available
+            from .sources.ai_generator import AIGenerator, is_ai_available, is_remote_model
 
-            if not is_ai_available():
+            model_id = args.get("model")
+            remote = is_remote_model(self.config, model_id)
+            if not remote and not is_ai_available():
                 return {
                     "error": "AI generation not available. Install with: pip install 'music-cli[ai]'"
                 }
 
             # Use persistent AI music directory from config
-            generator = AIGenerator(output_dir=self.config.ai_music_dir)
+            generator = AIGenerator(output_dir=self.config.ai_music_dir, config=self.config)
 
             temporal_prompt = self.temporal.get_music_prompt()
             mood_prompt = None
@@ -304,8 +307,20 @@ class PlaybackHandlers:
                 mood_prompt = MoodContext.get_prompt(self._current_mood)
 
             duration = args.get("duration", 30)
-            return generator.generate_for_context(mood_prompt, temporal_prompt, duration)
+            if remote:
+                return await asyncio.to_thread(
+                    generator.generate_for_context,
+                    mood_prompt=mood_prompt,
+                    temporal_prompt=temporal_prompt,
+                    duration=duration,
+                    model_id=model_id,
+                )
+            return generator.generate_for_context(
+                mood_prompt, temporal_prompt, duration, model_id=model_id
+            )
 
+        except RemoteAudioError as exc:
+            return {"error": str(exc)}
         except ImportError:
             return {
                 "error": "AI generation not available. Install with: pip install 'music-cli[ai]'"
@@ -419,23 +434,28 @@ class AIHandlers:
             lyrics: Optional lyrics for lyrics-conditioned models.
         """
         try:
-            from .sources.ai_generator import is_ai_available
-
-            if not is_ai_available():
-                return self._ai_unavailable_error()
+            from .sources.ai_generator import is_ai_available, is_remote_model
 
             prepared = self._prepare_ai_generation(args)
             if isinstance(prepared, dict):
                 return prepared
             prompt, duration, model_id, lyrics = prepared
 
-            track = self._generate_ai_track(prompt, duration, model_id=model_id, lyrics=lyrics)
+            remote = is_remote_model(self.config, model_id)
+            if not remote and not is_ai_available():
+                return self._ai_unavailable_error()
+
+            track = await self._generate_ai_track_async(
+                prompt, duration, model_id=model_id, lyrics=lyrics, remote=remote
+            )
             if not track:
                 return {"error": "Failed to generate AI music"}
 
             self._record_generated_track(track, prompt=prompt, duration=duration, lyrics=lyrics)
             return await self._play_generated_track(track, extra={"prompt": prompt})
 
+        except RemoteAudioError as exc:
+            return {"error": str(exc)}
         except ImportError:
             return self._ai_unavailable_error()
 
@@ -559,6 +579,22 @@ class AIHandlers:
             GenerationRequest(prompt=prompt, duration=duration, model_id=model_id, lyrics=lyrics)
         )
 
+    async def _generate_ai_track_async(
+        self,
+        prompt: str,
+        duration: int,
+        *,
+        model_id: str | None,
+        lyrics: str | None,
+        remote: bool,
+    ) -> TrackInfo | None:
+        """Keep blocking remote HTTP generation off the daemon event loop."""
+        if remote:
+            return await asyncio.to_thread(
+                self._generate_ai_track, prompt, duration, model_id, lyrics
+            )
+        return self._generate_ai_track(prompt, duration, model_id, lyrics)
+
     def _record_generated_track(
         self, track: TrackInfo, *, prompt: str, duration: int, lyrics: str | None
     ) -> None:
@@ -587,19 +623,20 @@ class AIHandlers:
     async def _regenerate_ai_track(self, index: int, track_entry: Any) -> dict:
         """Regenerate a stored AI track with its original model/prompt/lyrics."""
         try:
-            from .sources.ai_generator import is_ai_available
-
-            if not is_ai_available():
-                return self._ai_unavailable_error()
+            from .sources.ai_generator import is_ai_available, is_remote_model
 
             # Always use the stored model for regeneration to maintain consistency
             model_id = track_entry.model
+            remote = is_remote_model(self.config, model_id)
+            if not remote and not is_ai_available():
+                return self._ai_unavailable_error()
 
-            track = self._generate_ai_track(
+            track = await self._generate_ai_track_async(
                 track_entry.prompt,
                 track_entry.duration,
                 model_id=model_id,
                 lyrics=track_entry.lyrics,
+                remote=remote,
             )
             if not track:
                 return {"error": "Failed to regenerate AI music"}
@@ -615,6 +652,8 @@ class AIHandlers:
 
             return await self._play_generated_track(track, extra={"regenerated": True})
 
+        except RemoteAudioError as exc:
+            return {"error": str(exc)}
         except ImportError:
             return self._ai_unavailable_error()
 

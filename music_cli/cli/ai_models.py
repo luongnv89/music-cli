@@ -30,6 +30,7 @@ def ai_models_list():
         "audioldm": "AudioLDM (CVSSP) - Sound effects & ambient audio",
         "bark": "Bark (Suno) - Speech synthesis & audio",
         "minimax_music3": "MiniMax Music 3 - Lyrics-conditioned music",
+        "remote": "Remote - Endpoint-managed generation",
     }
 
     current_type = None
@@ -46,7 +47,9 @@ def ai_models_list():
         disabled_flag = " [disabled]" if not model.enabled else ""
 
         # Build size string
-        if model.is_downloaded and model.cached_size_gb:
+        if model.is_remote:
+            size_str = "[remote]"
+        elif model.is_downloaded and model.cached_size_gb:
             size_str = f"[downloaded: {model.cached_size_gb:.1f} GB]"
         elif model.expected_size_gb > 0:
             size_str = f"[not downloaded, ~{model.expected_size_gb:.1f} GB]"
@@ -104,6 +107,12 @@ def ai_models_download(model_id):
         click.echo(f"Error: Model '{model_id}' not found", err=True)
         sys.exit(1)
 
+    if model.is_remote:
+        click.echo(
+            f"Error: Model '{model_id}' is remote-managed; no local download is needed", err=True
+        )
+        sys.exit(1)
+
     if model.is_downloaded:
         size = f"{model.cached_size_gb:.1f} GB" if model.cached_size_gb else "unknown size"
         click.echo(f"Model '{model_id}' is already downloaded ({size})")
@@ -147,6 +156,13 @@ def ai_models_delete(model_id):
         available = ", ".join(m.id for m in manager.list_models())
         click.echo(f"Error: Unknown model '{model_id}'", err=True)
         click.echo(f"Available models: {available}", err=True)
+        sys.exit(1)
+
+    if model.is_remote:
+        click.echo(
+            f"Error: Model '{model_id}' is remote-managed; there is no local cache to delete",
+            err=True,
+        )
         sys.exit(1)
 
     if not model.is_downloaded:

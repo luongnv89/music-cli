@@ -13,6 +13,7 @@ from typing import Any
 import tomli_w
 
 from . import __version__
+from .ai_model_catalog import ACE_MUSIC_V1_FLASH_MODEL
 from .platform import get_path_provider
 
 logger = logging.getLogger(__name__)
@@ -115,6 +116,7 @@ class Config:
                     "tokens_per_second": 50,
                     "enabled": True,
                 },
+                "ace-music-v1-flash": deepcopy(ACE_MUSIC_V1_FLASH_MODEL),
                 # MiniMax models (MiniMaxAI) - lyrics-conditioned music generation
                 "minimax-music3": {
                     "hf_model_id": "MiniMaxAI/MiniMax-Music3",

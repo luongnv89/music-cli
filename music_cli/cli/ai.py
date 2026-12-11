@@ -86,16 +86,16 @@ def ai_list():
     "-d",
     default=15,
     type=click.IntRange(min=2, max=300),
-    help="Duration in seconds (model-specific; MiniMax supports 5-300)",
+    help="Duration in seconds (model-specific; ACE Music and MiniMax support up to 300)",
 )
 @click.option(
     "--model",
     "-m",
-    help="Model to use (e.g., musicgen-small, minimax-music3). See 'mc ai model'",
+    help="Model to use (e.g., musicgen-small, ace-music-v1-flash). See 'mc ai model'",
 )
 @click.option(
     "--lyrics",
-    help="Lyrics for lyrics-conditioned models such as minimax-music3",
+    help="Lyrics for lyrics-conditioned models such as minimax-music3 or ace-music-v1-flash",
 )
 def ai_play(prompt, mood, duration, model, lyrics):
     """Generate and play AI music.
@@ -114,6 +114,7 @@ def ai_play(prompt, mood, duration, model, lyrics):
       mc ai play -d 60                     # 60 second track
       mc ai play -m musicgen-medium        # Use specific model
       mc ai play -m minimax-music3 --lyrics "[Verse]..."  # Lyrics-conditioned song
+      mc ai play -m ace-music-v1-flash -d 30             # Remote ACE Music service
     """
     client = runtime.ensure_daemon()
 
