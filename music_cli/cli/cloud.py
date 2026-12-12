@@ -88,6 +88,7 @@ async def _ping_provider(provider: str, api_key: str, timeout: float) -> dict:
         )
         return ping_record(provider, model, "reachable", round(time.monotonic() - start, 3))
     except Exception as exc:
+        error: str | None
         if isinstance(exc, TimeoutError):  # asyncio's timeout has no message
             error = f"timed out after {timeout:g}s"
         else:
