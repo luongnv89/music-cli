@@ -100,7 +100,7 @@ def ai_models_download(model_id):
     """
     from ..model_manager import ModelManager
     from .ai_models_view import format_size, size_of
-    from .output import echo_err, fail
+    from .output import echo_err, fail, usage_error
     from .progress import DelayedProgress, format_elapsed
     from .style import get_caps
 
@@ -109,11 +109,11 @@ def ai_models_download(model_id):
 
     is_valid, error = manager.validate_model(model_id)
     if not is_valid:
-        fail(error)
+        usage_error(error)
 
     model = manager.get_model(model_id)
     if model is None:
-        fail(f"Model '{model_id}' not found")
+        usage_error(f"Model '{model_id}' not found")
 
     if model.is_remote:
         fail(f"Model '{model_id}' is remote-managed; no local download is needed")
@@ -160,7 +160,7 @@ def ai_models_delete(model_id):
       mc ai model delete bark
     """
     from ..model_manager import ModelManager
-    from .output import echo_err, fail
+    from .output import echo_err, fail, usage_error
     from .render import escape_control
 
     config = get_config()
@@ -169,7 +169,7 @@ def ai_models_delete(model_id):
     model = manager.get_model(model_id)
     if model is None:
         available = ", ".join(m.id for m in manager.list_models())
-        fail(f"Unknown model '{model_id}'", f"Available models: {available}")
+        usage_error(f"Unknown model '{model_id}'", f"Available models: {available}")
 
     if model.is_remote:
         fail(f"Model '{model_id}' is remote-managed; there is no local cache to delete")

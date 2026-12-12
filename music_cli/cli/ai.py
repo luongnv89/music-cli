@@ -102,7 +102,7 @@ def ai_play(prompt, mood, duration, model, lyrics):
       mc ai play -m ace-music-v1-flash -d 30             # Remote ACE Music service
     """
     from .ai_view import LONGER_TIP, emit_completion, generation_progress
-    from .output import fail
+    from .output import fail, usage_error
 
     client = runtime.ensure_daemon()
 
@@ -111,7 +111,7 @@ def ai_play(prompt, mood, duration, model, lyrics):
         config = get_config()
         if not config.validate_ai_model(model):
             available = ", ".join(config.list_ai_models(enabled_only=True))
-            fail(
+            usage_error(
                 f"Unknown or disabled model '{model}'",
                 f"Available models: {available}\nSee all models with: mc ai model",
             )
@@ -216,7 +216,7 @@ def ai_models_group(ctx):
 def ai_remove(index):
     """Remove an AI track and its audio file."""
     from .ai_view import ai_record, format_duration, format_played
-    from .output import fail
+    from .output import fail, usage_error
     from .render import escape_control
 
     client = runtime.ensure_daemon()
@@ -229,7 +229,7 @@ def ai_remove(index):
         if not track:
             if not tracks:
                 fail("No AI tracks to remove.", "Generate one with: mc ai play")
-            fail(
+            usage_error(
                 f"Invalid track number. Choose between 1 and {len(tracks)}.",
                 "List the tracks with: mc ai list",
             )
