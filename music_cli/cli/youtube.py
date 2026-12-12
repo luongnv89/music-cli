@@ -114,7 +114,7 @@ def youtube_remove(number):
         title = track.get("title", "Unknown")
         click.echo(f"Track #{number}: {title}")
 
-        if not click.confirm("Remove this entry?", default=False):
+        if not click.confirm("Remove this entry?", default=False, err=True):
             click.echo("Cancelled.")
             return
 
@@ -146,7 +146,7 @@ def youtube_clear():
 
         click.echo(f"This will remove {count} YouTube history entry(s).")
 
-        if not click.confirm("Clear entire YouTube history?", default=False):
+        if not click.confirm("Clear entire YouTube history?", default=False, err=True):
             click.echo("Cancelled.")
             return
 

@@ -127,7 +127,7 @@ def key_group():
 def key_set(provider):
     """Securely store the API key for PROVIDER in the system keyring."""
     _validate_provider(provider)
-    api_key = click.prompt(f"{provider.upper()} API key", hide_input=True)
+    api_key = click.prompt(f"{provider.upper()} API key", hide_input=True, err=True)
     _secrets.store_api_key(provider, api_key, keyring_module=_load_keyring())
     click.echo(f"API key for '{provider}' stored in the system keyring.")
 

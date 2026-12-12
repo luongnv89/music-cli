@@ -180,7 +180,7 @@ def ai_models_delete(model_id):
         click.echo("\nWarning: This is currently the default model!", err=True)
 
     # Confirm deletion
-    if not click.confirm("\nDelete this model from cache?", default=False):
+    if not click.confirm("\nDelete this model from cache?", default=False, err=True):
         click.echo("Cancelled.")
         return
 
