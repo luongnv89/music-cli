@@ -457,6 +457,8 @@ def test_remote_model_manager_cache_guards_and_listing(tmp_path: Path) -> None:
     with patch("music_cli.cli.ai_models.get_config", return_value=config):
         result = CliRunner().invoke(ai_models_list)
     assert result.exit_code == 0
-    ace_line = next(line for line in result.output.splitlines() if "ace-music-v1-flash" in line)
-    assert "[remote]" in ace_line
-    assert "not downloaded" not in ace_line
+    # A pipe gets one tab-separated record per model: id, type, status, ...
+    ace = next(line for line in result.output.splitlines() if line.startswith("ace-music-v1-flash"))
+    fields = ace.split("\t")
+    assert fields[1:3] == ["remote", "remote"]
+    assert "downloaded" not in fields and "available" not in fields

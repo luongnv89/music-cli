@@ -12,19 +12,33 @@ from __future__ import annotations
 import io
 import json
 import sys
+import types
 from unittest.mock import MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
 from rich.cells import cell_len
 
+import music_cli.cli.ai_models as ai_models_mod
 import music_cli.cli.ai_view as ai_view
 import music_cli.cli.style as style_mod
 from music_cli.cli import main
+from music_cli.cli.ai_models_view import (
+    EMPTY_HINT,
+    EMPTY_MESSAGE,
+    TYPE_LABELS,
+    build_inventory,
+    format_size,
+    inventory_stats,
+    model_record,
+    size_of,
+    storage_pairs,
+)
 from music_cli.cli.ai_view import ai_record, build_ai_list, build_completion, completion_record
 from music_cli.cli.progress import DelayedProgress
 from music_cli.cli.render import render_text
 from music_cli.cli.style import ColorTier, TerminalCaps, console_for_caps
+from music_cli.model_manager import ModelInfo
 
 WIDTHS = [120, 80, 60, 40, 24]
 ELLIPSIS = "\N{HORIZONTAL ELLIPSIS}"
@@ -600,3 +614,455 @@ class TestRemove:
         assert result.exit_code == 1
         assert message in result.stderr
         client.ai_remove.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# #196 - AI model inventory and storage (mc ai model list/download/delete/default)
+# ---------------------------------------------------------------------------
+
+
+def model_info(
+    model_id: str,
+    model_type: str = "musicgen",
+    *,
+    description: str = "",
+    expected: float = 0.0,
+    downloaded: bool = False,
+    cached: float | None = None,
+    default: bool = False,
+    enabled: bool = True,
+) -> ModelInfo:
+    return ModelInfo(
+        id=model_id,
+        hf_model_id=f"org/{model_id}",
+        model_type=model_type,
+        description=description,
+        expected_size_gb=expected,
+        is_downloaded=downloaded,
+        cached_size_gb=cached,
+        is_default=default,
+        enabled=enabled,
+        max_duration=30,
+    )
+
+
+# Every state at once: default + downloaded, a downloaded model whose size the
+# cache does not report, a disabled one, a remote one, one without an
+# estimate, one whose real size is 0 GB, and a plain downloadable one.
+MODELS = [
+    model_info(
+        "musicgen-small",
+        description="Fast music",
+        expected=1.2,
+        downloaded=True,
+        cached=1.18,
+        default=True,
+    ),
+    model_info("musicgen-medium", description="Balanced", expected=6.0, downloaded=True),
+    model_info("musicgen-large", description="Best quality", expected=13.0, enabled=False),
+    model_info("musicgen-melody", description="Melody", expected=2.0),
+    model_info("ace-music-v1-flash", "remote", description="Remote endpoint"),
+    model_info("audioldm-s-full-v2", "audioldm", description="Sound effects"),
+    model_info(
+        "bark-small", "bark", description="Speech", expected=1.5, downloaded=True, cached=0.0
+    ),
+]
+BY_ID = {m.id: m for m in MODELS}
+METER_GLYPHS = ("\N{FULL BLOCK}", "\N{LIGHT SHADE}")
+
+
+def plain(records_text: str) -> dict[str, list[str]]:
+    return {line.split("\t")[0]: line.split("\t") for line in records_text.splitlines()}
+
+
+class TestModelRecords:
+    @pytest.mark.parametrize(
+        "model_id,expected,shown",
+        [
+            ("musicgen-small", (1.18, "actual"), "1.2 GB"),
+            ("musicgen-medium", (None, "unknown"), "unknown"),  # never the estimate
+            ("musicgen-large", (13.0, "estimated"), "~13.0 GB est."),
+            ("ace-music-v1-flash", (None, "none"), "no local files"),
+            ("audioldm-s-full-v2", (None, "unknown"), "unknown"),
+            ("bark-small", (0.0, "actual"), "0.0 GB"),
+        ],
+    )
+    def test_sizes_say_whether_they_are_actual_or_estimated(
+        self, model_id, expected, shown
+    ) -> None:
+        assert size_of(BY_ID[model_id]) == expected
+        assert format_size(*expected) == shown
+
+    def test_record_separates_availability_from_flags(self) -> None:
+        assert model_record(BY_ID["musicgen-small"]) == {
+            "id": "musicgen-small",
+            "type": "musicgen",
+            "status": "downloaded",
+            "default": True,
+            "enabled": True,
+            "size_gb": 1.18,
+            "size_kind": "actual",
+            "description": "Fast music",
+        }
+        large = model_record(BY_ID["musicgen-large"])
+        assert (large["status"], large["enabled"], large["size_kind"]) == (
+            "available",
+            False,
+            "estimated",
+        )
+        assert model_record(BY_ID["ace-music-v1-flash"])["status"] == "remote"
+
+    def test_stats_count_local_models_and_unknown_sizes(self) -> None:
+        stats = inventory_stats(MODELS)
+        assert (stats.local, stats.downloaded, stats.remote, stats.disabled) == (6, 3, 1, 1)
+        assert stats.actual_gb == pytest.approx(1.18)
+        assert stats.actual_unknown == 1
+        assert stats.estimated_gb == pytest.approx(15.0)
+        assert stats.estimated_unknown == 1
+
+    def test_storage_summary_uses_the_real_counts(self) -> None:
+        pairs = dict(storage_pairs(inventory_stats(MODELS), "musicgen-small", MODELS))
+        assert pairs == {
+            "Default": "musicgen-small",
+            "On disk": "1.2 GB actual + 1 model of unknown size",
+            "Not downloaded": "3 models, ~15.0 GB est. (1 without an estimate)",
+            "Remote": "1 model, no local files",
+            "Disabled": "1 model",
+        }
+
+    def test_unconfigured_default_is_flagged(self) -> None:
+        pairs = dict(storage_pairs(inventory_stats(MODELS), "ghost", MODELS))
+        assert pairs["Default"] == "ghost (not configured)"
+
+    def test_nothing_downloaded_and_remote_only(self) -> None:
+        fresh = [BY_ID["musicgen-melody"]]
+        assert dict(storage_pairs(inventory_stats(fresh), None, fresh))["On disk"] == (
+            "nothing downloaded"
+        )
+        remote = [BY_ID["ace-music-v1-flash"]]
+        pairs = dict(storage_pairs(inventory_stats(remote), None, remote))
+        assert pairs["Downloaded"] == "no local models" and pairs["Default"] == "none"
+
+
+class TestInventoryView:
+    @pytest.mark.parametrize("width", WIDTHS)
+    def test_every_model_state_and_description_at_every_width(self, width: int) -> None:
+        out = render_text(build_inventory(MODELS, "musicgen-small"), caps(width))
+        assert_fits(out, width)
+        flat = unframed(out)
+        for model in MODELS:
+            assert squash(model.id) in flat
+            assert squash(model.description) in flat
+        for word in ("default", "downloaded", "available", "disabled", "remote", "est."):
+            assert word in flat
+        assert "~13.0GBest." in flat and "1.2GB" in flat and "3/6" in flat
+        positions = [flat.index(squash(TYPE_LABELS[t])) for t in ("musicgen", "remote", "bark")]
+        assert positions == sorted(positions)  # one heading per type, in listing order
+
+    def test_ascii_mono_uses_fallback_glyphs_and_no_escapes(self) -> None:
+        ascii_caps = TerminalCaps(ColorTier.MONO, unicode=False, width=80, is_tty=True)
+        out = render_text(build_inventory(MODELS, "musicgen-small"), ascii_caps)
+        assert "\x1b" not in out
+        assert "#" in out and "->" in out
+        assert not any(ord(char) > 127 for char in out)
+
+    def test_meter_is_left_out_without_local_models(self) -> None:
+        remote = [BY_ID["ace-music-v1-flash"]]
+        out = render_text(build_inventory(remote, "ace-music-v1-flash"), caps(80))
+        assert not any(mark in out for mark in METER_GLYPHS)
+        assert "no local models" in out
+
+    def test_hostile_description_is_escaped(self) -> None:
+        hostile = [model_info("evil", description="bad\x1b[31mred")]
+        out = render_text(build_inventory(hostile, None), caps(80))
+        assert "\x1b[31m" not in out and "\\x1b[31mred" in out
+
+    def test_empty_configuration(self) -> None:
+        out = render_text(build_inventory([], None), caps(80))
+        assert EMPTY_MESSAGE in out and EMPTY_HINT in out
+
+
+@pytest.fixture
+def manager():
+    """A mocked ModelManager over MODELS; downloads update what get_model reports."""
+    state = dict(BY_ID)
+    mock = MagicMock()
+    mock.list_models.side_effect = lambda: list(state.values())
+    mock.get_model.side_effect = state.get
+    mock.validate_model.return_value = (True, "")
+    mock.state = state
+    config = MagicMock()
+    config.get_default_ai_model.return_value = "musicgen-small"
+    mock.config = config
+    with (
+        patch("music_cli.cli.ai_models.get_config", return_value=config),
+        patch("music_cli.model_manager.ModelManager", return_value=mock),
+    ):
+        yield mock
+
+
+@pytest.fixture
+def download_progress(monkeypatch) -> ProgressSpy:
+    monkeypatch.setenv("TERM", "xterm-256color")  # Rich spots dumb terminals by TERM
+    spy = ProgressSpy()
+    monkeypatch.setattr(ai_models_mod, "progress_factory", spy)
+    return spy
+
+
+@pytest.fixture
+def hub_bars(monkeypatch) -> dict:
+    """A stand-in huggingface_hub whose progress-bar switch records its calls."""
+    record: dict = {"disabled": False, "calls": []}
+    utils = types.ModuleType("huggingface_hub.utils")
+    utils.are_progress_bars_disabled = lambda: record["disabled"]
+
+    def switch(off: bool):
+        def call() -> None:
+            record["calls"].append("off" if off else "on")
+            record["disabled"] = off
+
+        return call
+
+    utils.disable_progress_bars = switch(True)
+    utils.enable_progress_bars = switch(False)
+    hub = types.ModuleType("huggingface_hub")
+    hub.utils = utils
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setitem(sys.modules, "huggingface_hub.utils", utils)
+    return record
+
+
+class TestModelList:
+    @pytest.mark.parametrize("args", [["ai", "model", "list"], ["ai", "model"], ["ai", "models"]])
+    def test_pipe_gets_one_record_per_model(self, runner, manager, args) -> None:
+        result = runner.invoke(main, args)
+        assert result.exit_code == 0, result.output
+        records = plain(result.stdout)
+        assert list(records) == [m.id for m in MODELS]
+        assert records["musicgen-small"] == [
+            "musicgen-small",
+            "musicgen",
+            "downloaded",
+            "true",
+            "true",
+            "1.18",
+            "actual",
+            "Fast music",
+        ]
+        assert records["musicgen-medium"][2:7] == ["downloaded", "false", "true", "", "unknown"]
+        assert records["musicgen-large"][2:7] == [
+            "available",
+            "false",
+            "false",
+            "13.0",
+            "estimated",
+        ]
+        assert records["ace-music-v1-flash"][2:7] == ["remote", "false", "true", "", "none"]
+        assert result.stderr == ""
+
+    def test_terminal_gets_the_grouped_inventory(self, runner, manager, terminal) -> None:
+        result = runner.invoke(main, ["ai", "model", "list"])
+        assert result.exit_code == 0, result.output
+        assert_fits(result.stdout, 80)
+        flat = unframed(result.stdout)
+        for value in ("AImodels", "Storage", "3/6", "mcaimodeldownload<model_id>"):
+            assert value in flat
+        manager.list_models.assert_called_once()  # one cache scan feeds every figure
+        manager.get_summary.assert_not_called()
+
+    def test_empty_configuration_keeps_stdout_clean(self, runner, manager) -> None:
+        manager.state.clear()
+        result = runner.invoke(main, ["ai", "model", "list"])
+        assert result.exit_code == 0
+        assert result.stdout == ""
+        assert EMPTY_MESSAGE in result.stderr and "[ai.models]" in result.stderr
+
+    def test_empty_configuration_on_a_terminal(self, runner, manager, terminal) -> None:
+        manager.state.clear()
+        result = runner.invoke(main, ["ai", "model"])
+        assert result.exit_code == 0
+        assert EMPTY_MESSAGE in result.stdout and EMPTY_HINT in result.stdout
+
+
+class TestModelDownload:
+    def test_elapsed_time_while_downloading_then_actual_size(
+        self, runner, manager, download_progress
+    ) -> None:
+        def download(model_id):
+            download_progress.advance(65)
+            manager.state[model_id] = model_info(
+                model_id, description="Melody", expected=2.0, downloaded=True, cached=2.3
+            )
+            return True, f"Successfully downloaded '{model_id}'"
+
+        manager.download_model.side_effect = download
+        result = runner.invoke(main, ["ai", "model", "download", "musicgen-melody"])
+        assert result.exit_code == 0, result.output
+        shown = download_progress.stream.getvalue()
+        assert "Downloading musicgen-melody" in shown and "1m 05s" in shown
+        assert download_progress.exits == 1 and not download_progress.bars[0].visible
+        assert result.stdout == (
+            "Successfully downloaded 'musicgen-melody' (2.3 GB on disk, took 1m 05s)\n"
+        )
+        assert "Downloading musicgen-melody (org/musicgen-melody), ~2.0 GB est." in result.stderr
+        assert "Tip: mc ai play -m musicgen-melody" in result.stderr
+
+    def test_failure_exits_1_after_progress_is_erased(
+        self, runner, manager, download_progress
+    ) -> None:
+        message = "Failed to download 'musicgen-melody'. Check your network connection."
+        manager.download_model.return_value = (False, message)
+        result = runner.invoke(main, ["ai", "model", "download", "musicgen-melody"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert message in result.stderr
+        assert download_progress.exits == 1 and not download_progress.bars[0].visible
+
+    def test_interrupt_erases_progress(self, runner, manager, download_progress) -> None:
+        manager.download_model.side_effect = KeyboardInterrupt
+        result = runner.invoke(main, ["ai", "model", "download", "musicgen-melody"])
+        assert result.exit_code == 1
+        assert download_progress.exits == 1 and not download_progress.bars[0].visible
+
+    @pytest.mark.parametrize(
+        "model_id,message",
+        [
+            ("ace-music-v1-flash", "is remote-managed; no local download is needed"),
+            ("musicgen-large", "Model 'musicgen-large' is disabled"),
+        ],
+    )
+    def test_refused_before_any_progress(
+        self, runner, manager, download_progress, model_id, message
+    ) -> None:
+        if model_id == "musicgen-large":
+            manager.validate_model.return_value = (False, message)
+        result = runner.invoke(main, ["ai", "model", "download", model_id])
+        assert result.exit_code == 1
+        assert message in result.stderr and result.stdout == ""
+        assert download_progress.bars == []
+        manager.download_model.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "model_id,size",
+        [("musicgen-small", "1.2 GB on disk"), ("musicgen-medium", "size on disk unknown")],
+    )
+    def test_already_downloaded_reports_the_actual_size(
+        self, runner, manager, download_progress, model_id, size
+    ) -> None:
+        result = runner.invoke(main, ["ai", "model", "download", model_id])
+        assert result.exit_code == 0
+        assert result.stdout == f"Model '{model_id}' is already downloaded ({size})\n"
+        assert download_progress.bars == []
+
+    def test_hub_bars_are_quiet_on_a_terminal_and_restored(
+        self, runner, manager, terminal, download_progress, hub_bars
+    ) -> None:
+        manager.download_model.side_effect = RuntimeError("boom")
+        result = runner.invoke(main, ["ai", "model", "download", "musicgen-melody"])
+        assert isinstance(result.exception, RuntimeError)
+        assert hub_bars["calls"] == ["off", "on"] and hub_bars["disabled"] is False
+
+    def test_hub_bars_left_off_when_already_off(
+        self, runner, manager, terminal, download_progress, hub_bars
+    ) -> None:
+        hub_bars["disabled"] = True
+        manager.download_model.return_value = (True, "Successfully downloaded 'musicgen-melody'")
+        result = runner.invoke(main, ["ai", "model", "download", "musicgen-melody"])
+        assert result.exit_code == 0, result.output
+        assert hub_bars["calls"] == ["off"] and hub_bars["disabled"] is True
+
+    def test_hub_bars_untouched_on_a_dumb_terminal(
+        self, runner, manager, terminal, download_progress, hub_bars, monkeypatch
+    ) -> None:
+        monkeypatch.setenv("TERM", "dumb")  # no elapsed line, so keep the hub's bars
+        manager.download_model.return_value = (True, "Successfully downloaded 'musicgen-melody'")
+        result = runner.invoke(main, ["ai", "model", "download", "musicgen-melody"])
+        assert result.exit_code == 0, result.output
+        assert hub_bars["calls"] == []
+
+    def test_hub_bars_untouched_off_a_terminal(
+        self, runner, manager, download_progress, hub_bars
+    ) -> None:
+        manager.download_model.return_value = (True, "Successfully downloaded 'musicgen-melody'")
+        result = runner.invoke(main, ["ai", "model", "download", "musicgen-melody"])
+        assert result.exit_code == 0, result.output
+        assert hub_bars["calls"] == []
+
+
+class TestModelDelete:
+    PROMPT = "Delete this model from cache? [y/N]"
+
+    @pytest.mark.parametrize("answer", ["n\n", "\n"], ids=["declined", "default-no"])
+    def test_cancel_keeps_the_model(self, runner, manager, answer) -> None:
+        result = runner.invoke(main, ["ai", "model", "delete", "musicgen-small"], input=answer)
+        assert result.exit_code == 0
+        assert "Model: musicgen-small (1.2 GB on disk)" in result.stderr
+        assert "Description: Fast music" in result.stderr
+        assert "Warning: This is currently the default model!" in result.stderr
+        assert self.PROMPT in result.stderr and "Cancelled." in result.stderr
+        assert stdout_after_confirm(result.stdout, answer.strip()) == ""
+        manager.delete_model.assert_not_called()
+
+    def test_confirmed_delete_reports_freed_space(self, runner, manager) -> None:
+        manager.delete_model.return_value = (True, "Deleted 'musicgen-medium' (freed 6.1 GB)", 1)
+        result = runner.invoke(main, ["ai", "model", "delete", "musicgen-medium"], input="y\n")
+        assert result.exit_code == 0, result.output
+        assert "Model: musicgen-medium (size on disk unknown)" in result.stderr
+        assert "default model" not in result.stderr
+        assert stdout_after_confirm(result.stdout, "y") == (
+            "Deleted 'musicgen-medium' (freed 6.1 GB)\n"
+        )
+
+    def test_failed_delete_exits_1(self, runner, manager) -> None:
+        manager.delete_model.return_value = (False, "Failed to delete 'musicgen-medium'", 0)
+        result = runner.invoke(main, ["ai", "model", "delete", "musicgen-medium"], input="y\n")
+        assert result.exit_code == 1
+        assert "Failed to delete 'musicgen-medium'" in result.stderr
+
+    @pytest.mark.parametrize(
+        "model_id,message",
+        [
+            ("ghost", "Unknown model 'ghost'"),
+            ("ace-music-v1-flash", "there is no local cache to delete"),
+            ("musicgen-melody", "Model 'musicgen-melody' is not downloaded."),
+        ],
+    )
+    def test_refused_without_a_prompt(self, runner, manager, model_id, message) -> None:
+        result = runner.invoke(main, ["ai", "model", "delete", model_id], input="y\n")
+        assert result.exit_code == 1
+        assert message in result.stderr and self.PROMPT not in result.stderr
+        if model_id == "ghost":
+            assert "Available models: musicgen-small" in result.stderr
+        manager.delete_model.assert_not_called()
+
+
+class TestModelDefault:
+    def test_change_names_the_previous_default_and_download_state(self, runner, manager) -> None:
+        manager.set_default_model.return_value = (True, "Default model set to 'musicgen-melody'")
+        result = runner.invoke(main, ["ai", "model", "default", "musicgen-melody"])
+        assert result.exit_code == 0, result.output
+        assert result.stdout == "Default model set to 'musicgen-melody' (was 'musicgen-small')\n"
+        assert "'musicgen-melody' is not downloaded yet (~2.0 GB est.)" in result.stderr
+        assert "Tip: mc ai model download musicgen-melody" in result.stderr
+
+    @pytest.mark.parametrize("model_id", ["musicgen-small", "ace-music-v1-flash"])
+    def test_ready_default_suggests_playing(self, runner, manager, model_id) -> None:
+        manager.set_default_model.return_value = (True, f"Default model set to '{model_id}'")
+        result = runner.invoke(main, ["ai", "model", "default", model_id])
+        assert result.exit_code == 0, result.output
+        if model_id == "musicgen-small":  # unchanged: nothing to compare with
+            assert "(was" not in result.stdout
+        assert "not downloaded" not in result.stderr
+        assert "Tip: mc ai play" in result.stderr
+
+    def test_terminal_shows_the_next_step_as_an_action(self, runner, manager, terminal) -> None:
+        manager.set_default_model.return_value = (True, "Default model set to 'bark-small'")
+        result = runner.invoke(main, ["ai", "model", "default", "bark-small"])
+        assert result.exit_code == 0, result.output
+        assert "mc ai play" in result.stdout and "Tip:" not in result.output
+
+    def test_rejected_default_exits_1(self, runner, manager) -> None:
+        manager.set_default_model.return_value = (False, "Model 'musicgen-large' is disabled")
+        result = runner.invoke(main, ["ai", "model", "default", "musicgen-large"])
+        assert result.exit_code == 1
+        assert "Model 'musicgen-large' is disabled" in result.stderr and result.stdout == ""
