@@ -20,7 +20,10 @@ temp dir for every code path, so:
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -84,3 +87,40 @@ def isolate_home(_isolated_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(_cli_module, "start_daemon_background", lambda *a, **k: None)
     monkeypatch.setattr(_cli_module, "is_daemon_running", lambda *a, **k: True)
+
+
+class ProgressRecorder:
+    """Stands in for DelayedProgress where a command opens its progress line (#200).
+
+    ``labels`` lists each block's label; ``endings`` says how each block
+    ended: None after success, else the type of the exception that left it.
+    """
+
+    def __init__(self) -> None:
+        self.labels: list[str] = []
+        self.endings: list[type[BaseException] | None] = []
+
+    def __call__(self, label: str) -> AbstractContextManager[None]:
+        self.labels.append(label)
+        return self._block()
+
+    @contextmanager
+    def _block(self) -> Iterator[None]:
+        try:
+            yield
+        except BaseException as exc:
+            self.endings.append(type(exc))
+            raise
+        self.endings.append(None)
+
+
+@pytest.fixture
+def progress_recorder(monkeypatch: pytest.MonkeyPatch):
+    """Install a ProgressRecorder as ``module.<attr>`` and return it."""
+
+    def install(module: ModuleType, attr: str = "progress_factory") -> ProgressRecorder:
+        recorder = ProgressRecorder()
+        monkeypatch.setattr(module, attr, recorder)
+        return recorder
+
+    return install

@@ -454,3 +454,57 @@ class TestReviseSummary:
         result = runner.invoke(main, args)
         assert result.exit_code == 1
         assert "Check the plan at `mc studio plan neon-rain`" in result.stderr
+
+
+class TestBuildProgress:
+    """build and revise show the elapsed time on stderr while the service runs (#200)."""
+
+    @pytest.fixture
+    def progress(self, progress_recorder):
+        from music_cli.cli import studio as studio_mod
+
+        return progress_recorder(studio_mod)
+
+    def test_build_runs_inside_progress_and_json_stays_clean(self, runner, service, progress):
+        svc, brief, dist = service
+        args = ["--format", "json", "studio", "build", brief, "--dist-dir", str(dist)]
+        result = runner.invoke(main, args)
+        assert result.exit_code == 0, result.output
+        assert progress.labels == ["Building neon-rain"]
+        assert progress.endings == [None]
+        assert json.loads(result.stdout)["project"] == "neon-rain"
+        assert svc.calls == [("run", False, False, False)]
+
+    def test_build_failure_closes_progress_then_hints_on_its_own_line(
+        self, runner, service, progress
+    ):
+        svc, brief, dist = service
+        svc.error = BuildError("generate", "music node failed")
+        result = runner.invoke(main, ["studio", "build", brief, "--dist-dir", str(dist)])
+        assert result.exit_code == 1
+        assert progress.endings == [BuildError]
+        assert result.stdout == ""
+        assert result.stderr == (
+            "Error: [generate] music node failed\n"
+            f"Resume with `mc studio build --resume {brief}`.\n"
+        )
+
+    def test_revise_runs_inside_progress_and_json_stays_clean(self, runner, service, progress):
+        _, _, dist = service
+        args = ["--format", "json", "studio", "revise", "neon-rain", "x", "--dist-dir", str(dist)]
+        result = runner.invoke(main, args)
+        assert result.exit_code == 0, result.output
+        assert progress.labels == ["Revising neon-rain"]
+        assert progress.endings == [None]
+        assert json.loads(result.stdout)["action"] == "revise"
+
+    def test_revise_failure_hint_on_its_own_line(self, runner, service, progress):
+        svc, _, dist = service
+        svc.error = BuildError("revise", "no plan-diff")
+        args = ["studio", "revise", "neon-rain", "x", "--dist-dir", str(dist)]
+        result = runner.invoke(main, args)
+        assert result.exit_code == 1
+        assert progress.endings == [BuildError]
+        assert result.stderr == (
+            "Error: [revise] no plan-diff\nCheck the plan at `mc studio plan neon-rain`.\n"
+        )

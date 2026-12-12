@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 
 import click
 import pytest
@@ -21,6 +22,7 @@ from music_cli.cli.output import echo_err, emit_json, emit_list, emit_object, pl
 from music_cli.cli.render import Column
 
 ESC = "\x1b"
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 HOSTILE = "Evil\x1b[31mRed\x07"
 TITLE = chr(0x6771) + chr(0x4EAC) + " Lo-Fi"
 RECORDS = [
@@ -404,3 +406,234 @@ class TestPromptsOnStderr:
         assert "API key" in result.stderr
         assert "GMI API key" not in result.stdout
         assert stored == {"gmi": "sk-test"}
+
+
+# ---------------------------------------------------------------------------
+# #200 - one error contract: stderr only, exit 1 for failures, 2 for bad input
+# ---------------------------------------------------------------------------
+
+CROSS = chr(0x2717)
+PLAY = chr(0x25B6)
+
+
+class _Daemon:
+    """A daemon client whose every call returns *outcome*, or raises it."""
+
+    def __init__(self, outcome) -> None:
+        self.outcome = outcome
+
+    def __getattr__(self, name: str):
+        def call(*_args, **_kwargs):
+            if isinstance(self.outcome, BaseException):
+                raise self.outcome
+            return self.outcome
+
+        return call
+
+
+@pytest.fixture
+def daemon(monkeypatch: pytest.MonkeyPatch):
+    """Route every command to a _Daemon with the given outcome."""
+    from unittest.mock import MagicMock
+
+    from music_cli.cli import radio as radio_mod
+    from music_cli.cli import runtime
+
+    config = MagicMock()
+    config.get_radio_by_index.return_value = ("Lo-Fi", "https://example.com/lofi")
+    monkeypatch.setattr(radio_mod, "get_config", lambda: config)
+    monkeypatch.setattr(playback_mod, "check_ffplay_available", lambda: True)
+
+    def install(outcome) -> None:
+        monkeypatch.setattr(runtime, "ensure_daemon", lambda: _Daemon(outcome))
+
+    return install
+
+
+# Commands that check the daemon's reply for an error payload.
+REPLY_CHECKED = [
+    ["stop"],
+    ["status"],
+    ["play"],
+    ["radio", "play", "1"],
+    ["yt", "list"],
+    ["yt", "play", "1"],
+    ["history", "play", "1"],
+    ["mood", "focus"],
+    ["ai", "play"],
+    ["ai", "replay", "1"],
+]
+
+
+def tty_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every stream, stderr included, look like an 80-column terminal."""
+    monkeypatch.setattr("music_cli.cli.style._is_tty", lambda stream: True)
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setenv("TERM", "xterm-256color")
+
+
+class TestErrorStreams:
+    @pytest.mark.parametrize("args", REPLY_CHECKED, ids=" ".join)
+    def test_daemon_error_reply(self, runner, daemon, args) -> None:
+        daemon({"error": "player crashed"})
+        result = runner.invoke(main, args)
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == "Error: player crashed\n"
+
+    @pytest.mark.parametrize(
+        "args", [*REPLY_CHECKED, ["ai", "list"], ["history", "list"]], ids=" ".join
+    )
+    def test_daemon_unreachable(self, runner, daemon, args) -> None:
+        daemon(ConnectionError("daemon not running"))
+        result = runner.invoke(main, args)
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == "Error: daemon not running\n"
+
+    def test_pipe_error_is_one_unwrapped_line_without_glyph(self, runner, daemon) -> None:
+        message = "a very long failure message that a narrow terminal would wrap " * 3
+        daemon({"error": message + HOSTILE + TITLE})
+        result = runner.invoke(main, ["status"], env={"COLUMNS": "20"})
+        assert result.exit_code == 1
+        assert result.stderr == f"Error: {message}Evil\\x1b[31mRed\\x07{TITLE}\n"
+        assert ESC not in result.stderr
+
+    def test_pipe_hint_lines_stay_as_written(self, runner, monkeypatch) -> None:
+        monkeypatch.setattr(playback_mod, "check_ffplay_available", lambda: False)
+        monkeypatch.setattr(playback_mod, "is_windows", lambda: False)
+        result = runner.invoke(main, ["play"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == (
+            "Error: ffplay not found. Please install FFmpeg.\n"
+            "  macOS: brew install ffmpeg\n"
+            "  Linux: apt install ffmpeg\n"
+        )
+
+    def test_terminal_error_has_glyph_and_indented_hint(self, runner, monkeypatch) -> None:
+        tty_stderr(monkeypatch)
+        monkeypatch.setattr(playback_mod, "check_ffplay_available", lambda: False)
+        monkeypatch.setattr(playback_mod, "is_windows", lambda: False)
+        result = runner.invoke(main, ["play"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        err = [line.rstrip() for line in ANSI.sub("", result.stderr).splitlines()]
+        assert err == [
+            f"{CROSS} ffplay not found. Please install FFmpeg.",
+            "    macOS: brew install ffmpeg",
+            "    Linux: apt install ffmpeg",
+        ]
+
+
+class TestInvalidInput:
+    @pytest.mark.parametrize(
+        "args", [["radio", "play", "9999"], ["radio", "remove", "9999"]], ids=["play", "remove"]
+    )
+    def test_out_of_range_station_exits_2(self, runner, args) -> None:
+        result = runner.invoke(main, args)
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert f" radio {args[1]} [OPTIONS] NUMBER\nTry '" in result.stderr
+        error = result.stderr.split("Error: ", 1)[1]
+        assert error.startswith("Invalid station number. Choose between 1 and ")
+        assert error.endswith("\nSee the numbers with 'mc radio list'.\n")
+
+    def test_last_station_number_is_still_valid(self, runner, monkeypatch) -> None:
+        from music_cli.cli import runtime
+        from music_cli.config import get_config
+
+        monkeypatch.setattr(runtime, "ensure_daemon", lambda: _Daemon({"track": {}}))
+        last = str(len(get_config().get_radios()))
+        result = runner.invoke(main, ["radio", "play", last])
+        assert result.exit_code == 0, result.output
+
+    @pytest.mark.parametrize(
+        ("answers", "message"),
+        [("  \n", "Station name cannot be empty."), ("Lo-Fi\n  \n", "Stream URL cannot be empty.")],
+        ids=["name", "url"],
+    )
+    def test_empty_radio_fields_exit_2(self, runner, answers, message) -> None:
+        result = runner.invoke(main, ["radio", "add"], input=answers)
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert " radio add [OPTIONS]\nTry '" in result.stderr
+        assert f"Error: {message}\nRun 'mc radio add' again" in result.stderr
+
+    def test_radio_add_header_is_on_stderr(self, runner) -> None:
+        result = runner.invoke(main, ["radio", "add"], input="Lo-Fi\nhttps://example.com/x\n")
+        assert result.exit_code == 0, result.output
+        assert "Add a new radio station" in result.stderr
+        assert "Add a new radio station" not in result.stdout
+        assert "Added: Lo-Fi" in result.stdout
+
+
+class TestDaemonStart:
+    @pytest.fixture
+    def starting(self, monkeypatch: pytest.MonkeyPatch):
+        from music_cli.cli import runtime
+
+        states = iter([False, True])
+        monkeypatch.setattr(runtime, "is_daemon_running", lambda: next(states))
+        monkeypatch.setattr(runtime.time, "sleep", lambda _s: None)
+        monkeypatch.setattr(runtime, "DaemonClient", lambda: "client")
+        return runtime
+
+    def test_no_starting_notice_off_a_terminal(self, starting, capsys) -> None:
+        assert starting.ensure_daemon() == "client"
+        assert capsys.readouterr().err == ""
+
+    def test_starting_notice_on_a_terminal(self, starting, monkeypatch, capsys) -> None:
+        tty_stderr(monkeypatch)
+        assert starting.ensure_daemon() == "client"
+        captured = capsys.readouterr()
+        assert captured.err == "Starting daemon...\n"
+        assert captured.out == ""
+
+    def test_failed_start_names_the_log_and_the_next_step(self, monkeypatch, capsys) -> None:
+        from music_cli.cli import runtime
+
+        monkeypatch.setattr(runtime, "is_daemon_running", lambda: False)
+        monkeypatch.setattr(runtime.time, "sleep", lambda _s: None)
+        with pytest.raises(SystemExit) as exit_info:
+            runtime.ensure_daemon()
+        assert exit_info.value.code == 1
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert captured.err == (
+            "Error: Failed to start daemon\n"
+            f"Daemon startup log: {runtime._daemon_log_path()}\n"
+            "Fix the cause it reports, then retry or run: mc daemon start\n"
+        )
+
+
+class TestComposingProgress:
+    """mc play -m ai keeps its progress line on stderr and always closes it."""
+
+    @pytest.fixture
+    def composing(self, progress_recorder):
+        from music_cli.cli import progress
+
+        return progress_recorder(progress, "DelayedProgress")
+
+    def test_shown_around_the_generation_only(self, runner, daemon, composing) -> None:
+        daemon({"track": {"title": "Dawn", "source_type": "ai"}})
+        result = runner.invoke(main, ["play", "-m", "ai"])
+        assert result.exit_code == 0, result.output
+        assert composing.labels == ["Composing AI music"]
+        assert composing.endings == [None]
+        assert result.stdout == f"{PLAY} Playing: Dawn [ai]\n"
+
+    @pytest.mark.parametrize("error", [ConnectionError, KeyboardInterrupt])
+    def test_closed_when_generation_fails(self, runner, daemon, composing, error) -> None:
+        daemon(error("daemon not running"))
+        result = runner.invoke(main, ["play", "-m", "ai"])
+        assert result.exit_code == 1
+        assert composing.endings == [error]
+        assert result.stdout == ""
+
+    def test_not_used_for_other_modes(self, runner, daemon, composing) -> None:
+        daemon({"track": {"title": "Lo-Fi", "source_type": "radio"}})
+        result = runner.invoke(main, ["play", "-m", "radio"])
+        assert result.exit_code == 0, result.output
+        assert composing.labels == []
