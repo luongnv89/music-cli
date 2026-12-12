@@ -33,7 +33,7 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
-from typing import Literal, TextIO
+from typing import Any, Literal, TextIO
 
 import click
 from rich import box
@@ -93,6 +93,8 @@ THEME = Theme(
         "meter.mid": "yellow",
         "meter.high": "red",
         "meter.empty": "dim",
+        "error": "bold red",
+        "warning": "yellow",
     },
     inherit=False,
 )
@@ -112,6 +114,9 @@ GLYPHS: dict[str, tuple[str, str]] = {
     "ellipsis": ("\u2026", "..."),
     "meter.full": ("\u2588", "#"),
     "meter.empty": ("\u2591", "-"),
+    # The notch that sets a panel title into its top border.
+    "notch.left": ("\u2524", "|"),
+    "notch.right": ("\u251c", "|"),
 }
 # Rounded box-drawing characters panels will use, checked with the glyphs.
 _BOX_CHARS = "\u256d\u256e\u2570\u256f\u2500\u2502"
@@ -262,13 +267,49 @@ def meter_style(percent: float, tier: ColorTier) -> str:
     return f"#{red:02x}{green:02x}00"
 
 
+class StyledConsole(Console):
+    """A Rich console that remembers the capabilities it was built for.
+
+    Components in ``music_cli.cli.render`` read ``caps`` to pick glyphs and
+    meter colours, since Rich alone cannot tell --no-color ASCII from Unicode.
+    """
+
+    def __init__(self, caps: TerminalCaps, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.caps = caps
+
+
+def console_for_caps(
+    caps: TerminalCaps,
+    stream: TextIO,
+    *,
+    height: int = DEFAULT_HEIGHT,
+    legacy_windows: bool | None = None,
+) -> StyledConsole:
+    """A themed console that renders exactly as *caps* describe."""
+    mono = caps.color_tier is ColorTier.MONO
+    return StyledConsole(
+        caps,
+        file=stream,
+        theme=THEME,
+        color_system=_RICH_COLOR_SYSTEM[caps.color_tier],
+        force_terminal=caps.is_tty or not mono,
+        no_color=mono,
+        width=caps.width,
+        height=height,
+        highlight=False,
+        emoji=False,
+        legacy_windows=legacy_windows,
+    )
+
+
 def make_console(
     err: bool = False,
     *,
     stream: TextIO | None = None,
     env: Mapping[str, str] | None = None,
     no_color: bool | None = None,
-) -> Console:
+) -> StyledConsole:
     """A themed Rich console whose colour, width and terminal mode are ours.
 
     Every setting Rich would otherwise re-derive from the environment is
@@ -280,15 +321,4 @@ def make_console(
     if stream is None:
         stream = sys.stderr if err else sys.stdout
     caps = resolve_caps(stream, env, no_color)
-    mono = caps.color_tier is ColorTier.MONO
-    return Console(
-        file=stream,
-        theme=THEME,
-        color_system=_RICH_COLOR_SYSTEM[caps.color_tier],
-        force_terminal=caps.is_tty or not mono,
-        no_color=mono,
-        width=caps.width,
-        height=_terminal_height(stream),
-        highlight=False,
-        emoji=False,
-    )
+    return console_for_caps(caps, stream, height=_terminal_height(stream))

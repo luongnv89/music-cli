@@ -21,7 +21,9 @@ from music_cli.cli.style import (
     GLYPHS,
     THEME,
     ColorTier,
+    StyledConsole,
     TerminalCaps,
+    console_for_caps,
     get_caps,
     glyph,
     make_console,
@@ -481,3 +483,32 @@ class TestConsole:
         terminal_size(132)
         assert make_console(stream=FakeStream(fd=7), env={}, no_color=False).height == 24
         assert make_console(stream=FakeStream(fd=3), env={}, no_color=False).height == 25
+
+
+class TestStyledConsole:
+    def test_make_console_carries_its_resolved_caps(self) -> None:
+        stream = FakeStream(tty=True)
+        env = {"COLUMNS": "50", "FORCE_COLOR": "2"}
+        console = make_console(stream=stream, env=env, no_color=False)
+        assert isinstance(console, StyledConsole)
+        assert console.caps == resolve_caps(stream, env=env, no_color=False)
+
+    @pytest.mark.parametrize("tier", list(ColorTier))
+    def test_console_for_caps_renders_as_the_caps_describe(self, tier: ColorTier) -> None:
+        caps = TerminalCaps(tier, unicode=False, width=33, is_tty=False)
+        stream = FakeStream()
+        console = console_for_caps(caps, stream, legacy_windows=False)
+        assert console.caps is caps
+        assert console.width == 33
+        console.print("[error]boom[/error]")
+        assert (ESC in stream.getvalue()) is (tier is not ColorTier.MONO)
+
+    def test_error_and_warning_roles(self) -> None:
+        assert THEME.styles["error"].color.name == "red"
+        assert THEME.styles["error"].bold is True
+        assert THEME.styles["warning"].color.name == "yellow"
+
+    def test_panel_notch_glyphs(self) -> None:
+        asc = TerminalCaps(ColorTier.MONO, unicode=False, width=80, is_tty=False)
+        assert (glyph("notch.left", asc), glyph("notch.right", asc)) == ("|", "|")
+        assert supports_unicode("cp437") is False
