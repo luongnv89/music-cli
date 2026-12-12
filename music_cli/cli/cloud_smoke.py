@@ -273,9 +273,23 @@ def register_cloud_smoke(cloud_group):
         show_default=True,
         help="Where outputs and summary.json are written.",
     )
-    @click.option("--poll-timeout", type=float, default=DEFAULT_POLL_TIMEOUT, show_default=True)
-    @click.option("--poll-interval", type=float, default=DEFAULT_POLL_INTERVAL, show_default=True)
-    @click.option("--m3-model", default=DEFAULT_M3_MODEL, show_default=True)
+    @click.option(
+        "--poll-timeout",
+        type=float,
+        default=DEFAULT_POLL_TIMEOUT,
+        show_default=True,
+        help="Seconds to wait for a queued music or speech job.",
+    )
+    @click.option(
+        "--poll-interval",
+        type=float,
+        default=DEFAULT_POLL_INTERVAL,
+        show_default=True,
+        help="Seconds between status checks of a queued job.",
+    )
+    @click.option(
+        "--m3-model", default=DEFAULT_M3_MODEL, show_default=True, help="Model for the m3 check."
+    )
     @click.option(
         "--skip",
         "skips",

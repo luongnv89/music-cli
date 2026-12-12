@@ -35,6 +35,7 @@ def youtube_group(ctx):
 
 @youtube_group.command("list")
 def youtube_cached():
+    """List cached YouTube tracks (the default)."""
     client = runtime.ensure_daemon()
 
     try:
@@ -76,6 +77,7 @@ def youtube_cached():
 @youtube_group.command("play")
 @click.argument("number", type=int)
 def youtube_play(number):
+    """Play cached YouTube track NUMBER offline."""
     client = runtime.ensure_daemon()
 
     try:
@@ -97,6 +99,7 @@ def youtube_play(number):
 @youtube_group.command("remove")
 @click.argument("number", type=int)
 def youtube_remove(number):
+    """Remove cached YouTube track NUMBER, after confirmation."""
     client = runtime.ensure_daemon()
 
     try:
@@ -133,6 +136,7 @@ def youtube_remove(number):
 
 @youtube_group.command("clear")
 def youtube_clear():
+    """Clear every cached YouTube track, after confirmation."""
     client = runtime.ensure_daemon()
 
     try:

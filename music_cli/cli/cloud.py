@@ -180,7 +180,13 @@ def key_list():
 
 @cloud_group.command("ping")
 @click.argument("provider", required=False)
-@click.option("--timeout", default=15.0, show_default=True, type=float)
+@click.option(
+    "--timeout",
+    default=15.0,
+    show_default=True,
+    type=float,
+    help="Seconds to wait for each provider.",
+)
 def cloud_ping(provider, timeout):
     """Probe cloud adapters with a trivial request; report reachability.
 

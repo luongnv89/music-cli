@@ -2,8 +2,11 @@
 
 import functools
 import os
+import sys
+from collections.abc import Iterable, Sequence
 
 import click
+from click.formatting import term_len, wrap_text
 
 # Inspirational quotes about music and life
 INSPIRATIONAL_QUOTES = [
@@ -139,25 +142,125 @@ def _guard_format(cmd: click.Command) -> None:
     cmd.callback = guarded
 
 
+# ---------------------------------------------------------------------------
+# Task 1.5 (#191): help layout
+# ---------------------------------------------------------------------------
+
+HELP_MAX_WIDTH = 80
+# A definition list whose description column would be narrower than this
+# prints each description under its term instead of beside it.
+STACK_BELOW = 20
+
+
+def help_width() -> int:
+    """The width Click formats help at: the terminal width, at most 80, less 2."""
+    from .style import resolve_width  # keeps rich off the import path of every command
+
+    return min(resolve_width(sys.stdout, os.environ), HELP_MAX_WIDTH) - 2
+
+
+class HelpFormatter(click.HelpFormatter):
+    """Click's formatter, stacking definition lists that would not fit."""
+
+    def write_dl(
+        self,
+        rows: Iterable[tuple[str, str]],
+        col_max: int = 30,
+        col_spacing: int = 2,
+    ) -> None:
+        """Write *rows* side by side, or stacked when the terminal is narrow."""
+        rows = list(rows)
+        if not rows:
+            return
+        first_col = min(max(term_len(term) for term, _ in rows), col_max) + col_spacing
+        if self.width - first_col - 2 >= STACK_BELOW:
+            super().write_dl(rows, col_max, col_spacing)
+            return
+        text_indent = self.current_indent + 4
+        text_width = max(self.width - text_indent, 10)
+        for term, text in rows:
+            self.write(f"{'':>{self.current_indent}}{term}\n")
+            for line in wrap_text(text, text_width, preserve_paragraphs=True).splitlines():
+                self.write(f"{'':>{text_indent}}{line}\n" if line else "\n")
+
+
+class HelpContext(click.Context):
+    """A context whose help is laid out for the real terminal width."""
+
+    formatter_class = HelpFormatter
+
+    def make_formatter(self) -> click.HelpFormatter:
+        """Supply the resolved terminal width unless one was set explicitly."""
+        width = self.terminal_width if self.terminal_width is not None else help_width()
+        return self.formatter_class(width=width, max_width=self.max_content_width)
+
+
 class AliasedGroup(click.Group):
     """Click group that supports hidden command aliases.
 
     Aliases are registered as a mapping from alias name to real command name.
     They are hidden from --help output but fully functional. Every command
-    added to it is guarded against unsupported ``--format json`` requests,
-    and its subgroups are AliasedGroups too.
+    added to it is guarded against unsupported ``--format json`` requests
+    and formats its help for the terminal width, and its subgroups are
+    AliasedGroups too.
+
+    *sections* lists ``(title, command names)`` pairs that group the command
+    list in help; visible commands it does not name are listed under "Other".
+    *examples* lists ``(command line, description)`` pairs shown under
+    "Examples" after the description. Neither is inherited by subgroups.
     """
 
     group_class = type
+    context_class = HelpContext
 
-    def __init__(self, *args, **kwargs):
+    def __init__(
+        self,
+        *args,
+        sections: Sequence[tuple[str, Sequence[str]]] | None = None,
+        examples: Sequence[tuple[str, str]] | None = None,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self._aliases: dict[str, str] = {}
+        self.sections = list(sections or [])
+        self.examples = list(examples or [])
 
     def add_command(self, cmd: click.Command, name: str | None = None) -> None:
         """Register *cmd*, guarding its callback against unsupported JSON."""
         _guard_format(cmd)
+        if cmd.context_class is click.Context:
+            cmd.context_class = HelpContext
         super().add_command(cmd, name)
+
+    def format_help_text(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        """Write the description, then the examples."""
+        super().format_help_text(ctx, formatter)
+        if self.examples:
+            with formatter.section("Examples"):
+                formatter.write_dl(self.examples)
+
+    def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        """List visible commands, in purpose sections when *sections* is set."""
+        commands: dict[str, click.Command] = {}
+        for name in self.list_commands(ctx):
+            cmd = self.get_command(ctx, name)
+            if cmd is not None and not cmd.hidden:
+                commands[name] = cmd
+        if not commands:
+            return
+
+        groups = [(title, [n for n in names if n in commands]) for title, names in self.sections]
+        placed = {n for _, names in groups for n in names}
+        rest = [n for n in commands if n not in placed]
+        if rest:
+            groups.append(("Other" if self.sections else "Commands", rest))
+
+        # Click's limit at full width: a narrow terminal wraps, never cuts more
+        limit = max(formatter.width, HELP_MAX_WIDTH - 2) - 6 - max(len(n) for n in commands)
+        for title, names in groups:
+            if names:
+                with formatter.section(title):
+                    formatter.write_dl([(n, commands[n].get_short_help_str(limit)) for n in names])
 
     def add_alias(self, alias: str, target: str) -> None:
         """Register *alias* as a hidden forwarding name for *target*."""

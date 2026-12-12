@@ -286,7 +286,7 @@ mc daemon start|stop|status # manage daemon
 
 > **Note:** `music-cli` still works as the full command name for all commands.
 
-Use `-h` or `--help` at any level for details (e.g. `mc -h`, `mc play -h`, `mc radio -h`).
+Use `-h` or `--help` at any level for details (e.g. `mc -h`, `mc play -h`, `mc radio -h`). `mc -h` lists the commands by purpose (Playback, Discover, Create, System) with a few starter examples, and help wraps to your terminal width.
 
 </details>
 
