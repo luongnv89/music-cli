@@ -113,6 +113,11 @@ class TestStates:
         for command in ("mc play", "mc play -M focus", "mc radio list"):
             assert command in out
 
+    def test_ascii_actions_keep_commands_apart_from_descriptions(self) -> None:
+        out = render(STOPPED, 120, unicode=False)
+        assert "-> mc play (radio for the time of day)" in out
+        assert "mc play radio" not in out
+
     def test_paused_offers_resume(self) -> None:
         out = render(state("paused"))
         assert "mc resume" in out and "mc stop" in out

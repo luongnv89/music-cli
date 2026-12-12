@@ -39,15 +39,17 @@ STATES: dict[str, tuple[str, str]] = {
     "error": ("\u2717", "Error"),
 }
 
+# Descriptions are parenthesised so that, without colour, the command still
+# reads apart from them ("mc play radio" would be a different command).
 PLAY_ACTIONS = (
-    ("mc play", "radio for the time of day"),
-    ("mc play -M focus", "music for a mood"),
-    ("mc radio list", "browse stations"),
+    ("mc play", "(radio for the time of day)"),
+    ("mc play -M focus", "(music for a mood)"),
+    ("mc radio list", "(browse stations)"),
 )
 NEXT_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
-    "paused": (("mc resume", "carry on"), ("mc stop", "")),
+    "paused": (("mc resume", "(carry on)"), ("mc stop", "")),
     "stopped": PLAY_ACTIONS,
-    "error": (*PLAY_ACTIONS, ("mc daemon restart", "if it keeps failing")),
+    "error": (*PLAY_ACTIONS, ("mc daemon restart", "(if it keeps failing)")),
 }
 STATE_NOTES = {
     "stopped": "Nothing is playing.",
