@@ -16,13 +16,15 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 from click.testing import CliRunner
+from rich.cells import cell_len
 
 from music_cli.cli import app as app_mod
 from music_cli.cli import main
 from music_cli.cli import misc as misc_mod
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-FRAME = re.compile(rf"[{chr(0x2500)}-{chr(0x257F)}\s]")  # box drawing and whitespace
+SIDE = chr(0x2502)  # the panel's vertical border
+CORNERS = (chr(0x256D), chr(0x2570))  # top-left and bottom-left corners
 LONG_DIR = "/home/jane/a very long directory name with spaces/" + "nested-folder-" * 6 + "music-cli"
 WIN_DIR = r"C:\Users\Jane Doe\AppData\Local\music-cli"
 GROUPS = {
@@ -92,9 +94,26 @@ def fake_paths(monkeypatch: pytest.MonkeyPatch, root: str, sep: str = "/") -> di
     return expected
 
 
-def visible(text: str) -> str:
-    """Rendered terminal text without colour codes, frame glyphs or whitespace."""
-    return FRAME.sub("", ANSI.sub("", text))
+def wrapped_paths(output: str) -> dict[str, str]:
+    """Each label's path rejoined from its wrapped terminal rows, spaces kept.
+
+    A wrapped path sits under its label in rows indented by two spaces; every
+    row but the last is exactly full, so joining the rows restores the path.
+    """
+    rows: dict[str, str] = {}
+    label = ""
+    for line in ANSI.sub("", output).splitlines():
+        if line.startswith(CORNERS):
+            continue
+        if line.startswith(SIDE + " ") and line.endswith(" " + SIDE):
+            line = line[2:-2]
+        if line.startswith("  ") and label:
+            rows[label] += line[2:]
+        else:
+            label = line.rstrip()
+            rows[label] = ""
+    labels = {label: key for _, fields in misc_mod.CONFIG_GROUPS.values() for key, label in fields}
+    return {labels[label]: path.rstrip() for label, path in rows.items() if path}
 
 
 # ---------------------------------------------------------------------------
@@ -160,11 +179,10 @@ class TestConfigTerminal:
         tty(monkeypatch, columns)
         result = runner.invoke(main, ["config"])
         assert result.exit_code == 0, result.output
-        shown = visible(result.stdout)
         for title in ("Configuration", "Library", "Runtime"):
-            assert title in shown
-        for value in expected.values():
-            assert visible(value) in shown
+            assert title in result.stdout
+        assert wrapped_paths(result.stdout) == expected  # spaces at breaks kept
+        assert all(cell_len(line) <= columns for line in ANSI.sub("", result.stdout).splitlines())
 
     def test_wide_terminal_shows_paths_whole(self, runner, monkeypatch) -> None:
         expected = fake_paths(monkeypatch, "/srv/My Music Box")
@@ -178,9 +196,9 @@ class TestConfigTerminal:
         expected = fake_paths(monkeypatch, WIN_DIR, sep="\\")
         monkeypatch.setattr(misc_mod, "is_windows", lambda: True)
         tty(monkeypatch, 40)
-        shown = visible(runner.invoke(main, ["config"]).stdout)
-        assert visible(expected["history_file"]) in shown
-        assert "tcp://127.0.0.1:44556" in shown
+        paths = wrapped_paths(runner.invoke(main, ["config"]).stdout)
+        assert paths["history_file"] == expected["history_file"]
+        assert paths["music_dir"] == WIN_DIR + "\\My Music"
 
 
 # ---------------------------------------------------------------------------

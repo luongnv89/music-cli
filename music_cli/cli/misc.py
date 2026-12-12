@@ -72,12 +72,41 @@ def config_paths(config: Any) -> dict[str, dict[str, str]]:
     }
 
 
+class _PathRows:
+    """Label and path rows like render.KeyValues, folding paths by character.
+
+    A path too wide for its row goes under its label, cut every width cells
+    rather than at spaces, so a wrapped path keeps every character in place.
+    """
+
+    def __init__(self, pairs: list[tuple[str, str]]):
+        self.pairs = pairs
+
+    def __rich_console__(self, console: Any, options: Any) -> Any:
+        from rich.cells import cell_len, chop_cells
+        from rich.text import Text
+
+        from .render import escape_control, literal
+
+        width = options.max_width
+        for label, value in self.pairs:
+            key = literal(label, "hint")
+            path = escape_control(value)
+            spare = width - key.cell_len - cell_len(path)
+            if spare >= 2:
+                yield Text.assemble(key, " " * spare, path, no_wrap=True)
+                continue
+            yield key
+            for chunk in chop_cells(path, max(1, width - 2)):
+                yield Text("  " + chunk, no_wrap=True)
+
+
 @supports_json
 @main.command("config")
 def show_config():
     """Show configuration, library and runtime paths."""
     from .output import emit_json, is_json, plain_field
-    from .render import KeyValues, Panel
+    from .render import Panel
     from .style import get_caps, make_console
 
     groups = config_paths(get_config())
@@ -92,7 +121,7 @@ def show_config():
     console = make_console()
     for group, (title, fields) in CONFIG_GROUPS.items():
         pairs = [(label, groups[group][key]) for key, label in fields]
-        console.print(Panel(KeyValues(pairs), title, category="system"))
+        console.print(Panel(_PathRows(pairs), title, category="system"))
 
 
 @main.command("mood")
