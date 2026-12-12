@@ -22,6 +22,7 @@ pytest-asyncio==1.4.0
 pytest-cov==7.1.0
 pytest==9.1.1
 PyYAML==6.0.3
+rich==15.0.0
 ruff==0.16.4
 # Pinned above the vulnerable 79.0.1 the runner image pre-installs: fixes
 # PYSEC-2026-3447 / CVE-2026-59890 (MANIFEST.in exclude bypass via Unicode
