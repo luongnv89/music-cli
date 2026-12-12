@@ -128,8 +128,8 @@ Needs `pip install 'coder-music-cli[gmi]'`, FFmpeg/ffprobe and a GMI Cloud API k
 | `mc studio build ... --from-playlist <file.m3u>` | Seed the plan with abstract taste traits (tempo, key, loudness) |
 | `mc studio build ... --resume` / `--force` | Resume a failed build / start over with a fresh plan |
 | `mc studio revise <project> "<intent>"` | Regenerate only the parts the change affects |
-| `mc studio plan <project>` | Show the stored plan |
-| `mc studio trace <project>` | Show the build trace as a table |
+| `mc studio plan <project>` | Print the stored `plan.yaml` as is (`--format json` for the parsed plan) |
+| `mc studio trace <project>` | Show the build trace as a responsive table (`--format json` for the full records) |
 
 ### YouTube Replay History
 

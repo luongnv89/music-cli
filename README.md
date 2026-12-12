@@ -282,7 +282,7 @@ mc daemon start|stop|status # manage daemon
 > because Music 3.0 and Speech 2.8 run as async jobs on the queue endpoint. If your key works for
 > text but not audio, you need a key with audio-model access.
 >
-> Check your key with `mc studio doctor` — it should show `OK: gmi key: stored in the OS keyring`.
+> Check your key with `mc studio doctor` — the `gmi key` check should be `ok` (stored in the OS keyring).
 
 > **Note:** `music-cli` still works as the full command name for all commands.
 
@@ -419,7 +419,7 @@ Sizes are the expected download sizes from the model registry (`music_cli/source
 | Command | Description |
 |---------|-------------|
 | `mc ai model` | List all available AI models |
-| `mc ai list` | Show all AI-generated tracks with prompts |
+| `mc ai list` | Show all AI-generated tracks: full prompt, model, duration, creation time and ready/missing status |
 | `mc ai play` | Generate music from current context |
 | `mc ai play -m <model>` | Generate with specific model |
 | `mc ai play -p "prompt"` | Generate with custom prompt |

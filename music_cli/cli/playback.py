@@ -254,52 +254,32 @@ def play(source, **options):
     _run_play(PlayOptions.from_click({"source": source, **options}))
 
 
+def _control(action: str) -> None:
+    """Run a playback control through controls.py (keeps rich off other commands)."""
+    from .controls import run_action
+
+    run_action(action, runtime.ensure_daemon())
+
+
+@supports_json
 @main.command()
 def stop():
     """Stop playback."""
-    client = runtime.ensure_daemon()
-
-    try:
-        response = client.stop()
-        if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-        else:
-            click.echo(f"{icon(chr(0x23F9))} Stopped")
-    except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+    _control("stop")
 
 
+@supports_json
 @main.command()
 def pause():
     """Pause playback."""
-    client = runtime.ensure_daemon()
-
-    try:
-        response = client.pause()
-        if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-        else:
-            click.echo(f"{icon(chr(0x23F8))} Paused")
-    except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+    _control("pause")
 
 
+@supports_json
 @main.command()
 def resume():
     """Resume playback."""
-    client = runtime.ensure_daemon()
-
-    try:
-        response = client.resume()
-        if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-        else:
-            click.echo(f"{icon(chr(0x25B6), '[resumed]')} Resumed")
-    except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+    _control("resume")
 
 
 @supports_json
@@ -324,22 +304,14 @@ def status(quote):
     emit_status(response, get_random_quote() if quote else None)
 
 
+@supports_json
 @main.command("next")
 def next_track():
     """Skip to next track (auto-play mode only)."""
-    client = runtime.ensure_daemon()
-
-    try:
-        response = client.next_track()
-        if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-        else:
-            click.echo(f"{icon(chr(0x23ED))} Skipped to next track")
-    except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+    _control("next")
 
 
+@supports_json
 @main.command("vol")
 @click.argument("level", type=click.IntRange(0, 100), required=False)
 def volume(level):
@@ -350,15 +322,6 @@ def volume(level):
       mc vol            # Show current volume
       mc vol 50         # Set volume to 50%
     """
-    client = runtime.ensure_daemon()
+    from .controls import run_volume
 
-    try:
-        if level is not None:
-            response = client.set_volume(level)
-            click.echo(f"Volume: {response.get('volume', level)}%")
-        else:
-            vol = client.get_volume()
-            click.echo(f"Volume: {vol}%")
-    except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+    run_volume(runtime.ensure_daemon(), level)

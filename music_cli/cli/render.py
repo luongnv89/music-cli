@@ -256,6 +256,8 @@ class DataTable:
     and a dim line names what was hidden. When even the priority-0 columns
     cannot fit, or below 60 columns when the full table does not fit, every
     row becomes a stacked record titled by *title_columns* with every field.
+    With *wrap* False, columns that still do not fit stack instead of wrapping
+    their cells, so long unbroken values such as hashes keep whole lines.
     """
 
     def __init__(
@@ -264,8 +266,10 @@ class DataTable:
         rows: Iterable[Sequence[Cell]],
         *,
         title_columns: Sequence[int] = (0,),
+        wrap: bool = True,
     ):
         self.columns = list(columns)
+        self.wrap = wrap
         self.rows = [[literal(cell) for cell in row] for row in rows]
         for row in self.rows:
             if len(row) != len(self.columns):
@@ -294,7 +298,7 @@ class DataTable:
             visible.remove(i)
             if self._fits(visible, width):
                 return "table", visible
-        if self._fits(visible, width, wrap=True):
+        if self.wrap and self._fits(visible, width, wrap=True):
             return "table", visible
         return "stacked", list(range(len(self.columns)))
 

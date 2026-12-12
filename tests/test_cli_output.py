@@ -271,32 +271,17 @@ class TestTerminalRendering:
 # ---------------------------------------------------------------------------
 
 UNSUPPORTED = [
-    ["stop"],
-    ["s"],
-    ["pause"],
-    ["vol", "50"],
-    ["volume"],
-    ["next"],
     ["mood"],
     ["moods"],
     ["radio"],
     ["radio", "list"],
     ["radios", "list"],
     ["radio", "add"],
-    ["history"],
-    ["h"],
-    ["history", "list"],
-    ["yt"],
-    ["youtube", "cached"],
-    ["ai"],
-    ["ai", "list"],
     ["ai", "model"],
     ["ai", "models", "list"],
-    ["cloud", "key", "list"],
     ["cloud", "key", "get", "openai"],
     ["cloud", "key", "set", "openai"],
     ["cloud", "key", "delete", "openai"],
-    ["studio", "doctor"],
     ["update-radios"],
 ]
 

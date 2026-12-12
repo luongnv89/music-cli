@@ -148,10 +148,12 @@ mc ai model list
 ```
 
 Output shows:
-- Model name and type
-- Download status (cached/not cached)
-- Size on disk
-- Duration limits
+- Models grouped by type, each with its description
+- Status: `downloaded`, `available` or `remote`, plus the `default` and `disabled` flags
+- Size: the real size on disk for a downloaded model, `~N GB est.` for one not yet downloaded
+- A storage summary: how many local models are downloaded, the space they use and the estimate for the rest
+
+When piped, each model is one tab-separated record: `id`, `type`, `status`, `default`, `enabled`, `size_gb`, `size_kind`, `description`.
 
 ### Download Models
 

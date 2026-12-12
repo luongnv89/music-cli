@@ -6,14 +6,28 @@ real OS keyring.
 
 from __future__ import annotations
 
+import asyncio
+import json
+
 import pytest
 from click.testing import CliRunner
 
 from music_cli.cli import main
 from music_cli.cli.cloud import KEYRING_SERVICE, SUPPORTED_PROVIDERS
+from music_cli.cli.cloud_view import (
+    MASK,
+    build_key_list,
+    build_ping,
+    key_records,
+    mask_secret,
+    ping_record,
+)
+from music_cli.cli.render import render_text
+from music_cli.cli.style import GLYPHS, ColorTier, TerminalCaps
 from music_cli.cloud import secrets
 
 SECRET = "cli-cloud-test-secret-4e7a"  # noqa: S105 - fake value, never a real credential
+CHECK = GLYPHS["ok"][0]
 
 
 class FakeKeyring:
@@ -42,6 +56,15 @@ def fake_keyring(monkeypatch):
 @pytest.fixture
 def runner():
     return CliRunner()
+
+
+def records(stdout: str) -> dict[str, list[str]]:
+    """Piped tab-separated records keyed by their first field."""
+    return {line.split("\t")[0]: line.split("\t") for line in stdout.splitlines()}
+
+
+def tty(width: int = 100, *, unicode: bool = True) -> TerminalCaps:
+    return TerminalCaps(ColorTier.MONO, unicode=unicode, width=width, is_tty=True)
 
 
 # ---------------------------------------------------------------------------
@@ -74,8 +97,49 @@ class TestKeyRoundTrip:
         fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
         result = runner.invoke(main, ["cloud", "key", "list"])
         assert result.exit_code == 0
-        assert "gmi" in result.output
+        assert records(result.stdout) == {
+            "gmi": ["gmi", "true"],
+            "openrouter": ["openrouter", "false"],
+        }
         assert SECRET not in result.output
+
+    def test_list_json_reports_stored_flags_only(self, runner, fake_keyring):
+        fake_keyring.set_password(KEYRING_SERVICE, "openrouter", SECRET)
+        result = runner.invoke(main, ["--format", "json", "cloud", "key", "list"])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout) == [
+            {"provider": "gmi", "stored": False},
+            {"provider": "openrouter", "stored": True},
+        ]
+        assert SECRET not in result.output
+
+    def test_get_is_raw_and_undecorated(self, runner, fake_keyring):
+        fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
+        result = runner.invoke(main, ["cloud", "key", "get", "gmi"])
+        assert result.exit_code == 0
+        assert result.stdout == SECRET + "\n"
+        assert result.stderr == ""
+
+    def test_get_rejects_json_without_printing_the_key(self, runner, fake_keyring):
+        fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
+        result = runner.invoke(main, ["--format", "json", "cloud", "key", "get", "gmi"])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert SECRET not in result.output
+        assert "does not support --format json" in result.stderr
+
+    def test_set_prompts_hidden_on_stderr(self, runner, fake_keyring):
+        result = runner.invoke(main, ["cloud", "key", "set", "gmi"], input=SECRET + "\n")
+        assert result.exit_code == 0
+        assert "GMI API key" in result.stderr
+        assert SECRET not in result.output  # hidden entry: the input is not echoed
+
+    def test_delete_declined_keeps_key(self, runner, fake_keyring):
+        fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
+        result = runner.invoke(main, ["cloud", "key", "delete", "gmi"], input="n\n")
+        assert result.exit_code == 1
+        assert "Delete the stored API key?" in result.stderr
+        assert fake_keyring.get_password(KEYRING_SERVICE, "gmi") == SECRET
 
     def test_delete_removes_key(self, runner, fake_keyring):
         fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
@@ -95,15 +159,18 @@ class TestKeyRoundTrip:
 
 
 class FakeAdapter:
-    def __init__(self, *, ok=True, error=None):
+    def __init__(self, *, ok=True, error=None, delay=0.0):
         self.ok = ok
         self.error = error
+        self.delay = delay
         self.calls: list[dict] = []
         self.closed = False
         self.api_key: str | None = None
 
     async def chat(self, **kwargs):
         self.calls.append(kwargs)
+        if self.delay:
+            await asyncio.sleep(self.delay)
         if not self.ok:
             raise RuntimeError(self.error or "boom")
         return {"text": "pong"}
@@ -134,7 +201,9 @@ class TestCloudPing:
         patch_adapter({"gmi": FakeAdapter(ok=True)})
         result = runner.invoke(main, ["cloud", "ping", "gmi"])
         assert result.exit_code == 0, result.output
-        assert "gmi: reachable" in result.output
+        provider, status, model, latency, error = records(result.stdout)["gmi"]
+        assert (provider, status, model, error) == ("gmi", "reachable", "MiniMax-H3", "")
+        assert float(latency) >= 0
 
     def test_probe_uses_trivial_request(self, runner, fake_keyring, patch_adapter):
         fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
@@ -162,14 +231,51 @@ class TestCloudPing:
         patch_adapter({"gmi": FakeAdapter(ok=False, error="HTTP 503")})
         result = runner.invoke(main, ["cloud", "ping", "gmi"])
         assert result.exit_code == 1
-        assert "gmi: unreachable" in result.output
+        row = records(result.stdout)["gmi"]
+        assert row[1] == "unreachable"
+        assert row[4] == "RuntimeError: HTTP 503"
         assert SECRET not in result.output
 
-    def test_missing_key_reports_unreachable_without_network(self, runner, fake_keyring):
+    def test_missing_key_reports_no_key_without_network(self, runner, fake_keyring):
         result = runner.invoke(main, ["cloud", "ping", "gmi"])
         assert result.exit_code == 1
-        assert "unreachable" in result.output
-        assert "no API key stored" in result.output
+        _, status, _, latency, error = records(result.stdout)["gmi"]
+        assert status == "no_key"
+        assert latency == ""  # nothing was sent, so no latency is reported
+        assert "no API key stored" in error
+
+    def test_timeout_names_the_limit(self, runner, fake_keyring, patch_adapter):
+        fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
+        adapter = FakeAdapter(delay=5)
+        patch_adapter({"gmi": adapter})
+        result = runner.invoke(main, ["cloud", "ping", "gmi", "--timeout", "0.01"])
+        assert result.exit_code == 1
+        row = records(result.stdout)["gmi"]
+        assert row[1] == "unreachable"
+        assert row[4] == "timed out after 0.01s"
+        assert adapter.closed
+
+    def test_key_echoed_in_adapter_error_is_masked(self, runner, fake_keyring, patch_adapter):
+        fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
+        patch_adapter({"gmi": FakeAdapter(ok=False, error=f"401 bad key {SECRET}")})
+        result = runner.invoke(main, ["--format", "json", "cloud", "ping", "gmi"])
+        assert result.exit_code == 1
+        assert SECRET not in result.output
+        assert json.loads(result.stdout)[0]["error"] == f"RuntimeError: 401 bad key {MASK}"
+
+    def test_json_mixed_results_keep_exit_one(self, runner, fake_keyring, patch_adapter):
+        fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
+        patch_adapter({"gmi": FakeAdapter(ok=True)})
+        result = runner.invoke(main, ["--format", "json", "cloud", "ping"])
+        assert result.exit_code == 1
+        data = json.loads(result.stdout)
+        by_provider = {r["provider"]: r for r in data}
+        assert set(by_provider) == set(SUPPORTED_PROVIDERS)
+        assert by_provider["gmi"]["status"] == "reachable"
+        assert isinstance(by_provider["gmi"]["latency_s"], float)
+        assert by_provider["openrouter"]["status"] == "no_key"
+        assert by_provider["openrouter"]["latency_s"] is None
+        assert SECRET not in result.output
 
     def test_no_argument_probes_every_provider(self, runner, fake_keyring, patch_adapter):
         for name in SUPPORTED_PROVIDERS:
@@ -178,13 +284,77 @@ class TestCloudPing:
         patch_adapter(adapters)
         result = runner.invoke(main, ["cloud", "ping"])
         assert result.exit_code == 0, result.output
-        for name in SUPPORTED_PROVIDERS:
-            assert f"{name}: reachable" in result.output
+        rows = records(result.stdout)
+        assert list(rows) == list(SUPPORTED_PROVIDERS)
+        assert all(row[1] == "reachable" for row in rows.values())
 
     def test_unsupported_provider_rejected(self, runner, fake_keyring):
         result = runner.invoke(main, ["cloud", "ping", "nope"])
         assert result.exit_code != 0
         assert "unsupported provider" in result.output
+
+
+# ---------------------------------------------------------------------------
+# Terminal rendering (cloud_view)
+# ---------------------------------------------------------------------------
+
+
+PING_RECORDS = [
+    ping_record("gmi", "MiniMax-H3", "reachable", 0.421),
+    ping_record("openrouter", "minimax/minimax-m3", "no_key", None, "no API key stored"),
+]
+
+
+class TestCloudView:
+    def test_ping_panel_shows_status_latency_and_next_step(self):
+        text = render_text(build_ping(PING_RECORDS, tty()), tty())
+        assert "Cloud providers" in text
+        assert f"{CHECK} reachable" in text
+        assert "0.42s" in text
+        assert "no key" in text
+        assert "1 of 2 reachable" in text
+        assert "mc cloud key set openrouter" in text
+
+    def test_ping_panel_ascii_glyphs(self):
+        text = render_text(build_ping(PING_RECORDS, tty(unicode=False)), tty(unicode=False))
+        assert "ok reachable" in text
+        assert CHECK not in text
+
+    def test_key_list_panel_never_shows_values(self):
+        rows = key_records(["gmi"], SUPPORTED_PROVIDERS)
+        text = render_text(build_key_list(rows, tty()), tty())
+        assert f"{CHECK} stored" in text
+        assert "not set" in text
+        assert "mc cloud key set openrouter" in text
+        assert "Key values are never shown." in text
+
+    def test_key_list_panel_empty_state(self):
+        rows = key_records([], SUPPORTED_PROVIDERS)
+        text = render_text(build_key_list(rows, tty()), tty())
+        assert "No cloud API keys stored." in text
+        assert "mc cloud key set gmi" in text
+
+    def test_terminal_key_list_through_cli(self, runner, fake_keyring, monkeypatch):
+        from music_cli.cli import style as style_mod
+
+        monkeypatch.setattr(style_mod, "get_caps", lambda err=False: tty())
+        fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
+        result = runner.invoke(main, ["cloud", "key", "list"])
+        assert result.exit_code == 0, result.output
+        assert "Cloud API keys" in result.stdout
+        assert SECRET not in result.output
+
+    @pytest.mark.parametrize(
+        "text,secret,expected",
+        [
+            (f"x {SECRET} y {SECRET}", SECRET, f"x {MASK} y {MASK}"),
+            ("no key here", SECRET, "no key here"),
+            ("unchanged", "", "unchanged"),
+            (None, SECRET, None),
+        ],
+    )
+    def test_mask_secret(self, text, secret, expected):
+        assert mask_secret(text, secret) == expected
 
 
 # ---------------------------------------------------------------------------
