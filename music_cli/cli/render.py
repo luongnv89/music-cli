@@ -49,7 +49,7 @@ _METER_MIN_BAR = 5
 _COLUMN_GAP = 2  # Table padding (0, 1) without edge padding
 _WRAP_MIN = 10  # narrowest a wrapping table column may become
 
-Cell = str | int | float | Text | None
+type Cell = str | int | float | Text | None
 
 _NAMED_CONTROLS = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
 # Format characters that reorder or split lines: bidi marks, embeddings,
