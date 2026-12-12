@@ -15,6 +15,7 @@ The three output shapes follow the --format contract in output.py:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -76,11 +77,11 @@ def _text(value: Any) -> str | None:
     return text if text.strip() else None
 
 
-def _volume(value: Any) -> int | float | None:
-    """The reported volume, or None when the daemon sent no number."""
+def _number(value: Any) -> int | float | None:
+    """A finite reported number, or None; JSON has no NaN or infinity."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return value
+    return value if math.isfinite(value) else None
 
 
 def status_record(response: Mapping[str, Any], quote: str | None = None) -> dict[str, Any]:
@@ -95,7 +96,7 @@ def status_record(response: Mapping[str, Any], quote: str | None = None) -> dict
     record: dict[str, Any] = {
         "state": _text(response.get("state")) or "unknown",
         "track": None,
-        "volume": _volume(response.get("volume")),
+        "volume": _number(response.get("volume")),
         "mood": _text(response.get("mood")),
         "auto_play": bool(response.get("auto_play")),
         "context": None,
@@ -107,7 +108,7 @@ def status_record(response: Mapping[str, Any], quote: str | None = None) -> dict
             "artist": _text(track.get("artist")),
             "source": _text(track.get("source")),
             "source_type": _text(track.get("source_type")),
-            "duration": track.get("duration"),
+            "duration": _number(track.get("duration")),
         }
     context = response.get("context")
     if isinstance(context, Mapping) and context:
@@ -141,7 +142,7 @@ def plain_records(record: Mapping[str, Any]) -> list[tuple[str, Any]]:
 
 def _state_line(state: str, caps: TerminalCaps) -> Text:
     """The state badge: a glyph and label with Unicode, ``[playing]`` in ASCII."""
-    symbol, label = STATES.get(state, ("", state.capitalize()))
+    symbol, label = STATES.get(state, ("", state[:1].upper() + state[1:]))
     if not caps.unicode:
         return literal(f"[{state}]", "title")
     shown = f"{symbol} {label}" if symbol else label

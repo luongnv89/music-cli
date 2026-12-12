@@ -70,6 +70,12 @@ def render(response: dict, width: int = 80, *, unicode: bool = True, quote=None)
     return render_text(build_dashboard(status_record(response, quote), terminal), terminal)
 
 
+def row(out: str, label: str) -> str:
+    """The rendered line holding *label*, without the panel's side borders."""
+    line = next(line for line in out.splitlines() if label in line)
+    return line.strip(SIDE + " ")
+
+
 def squash(value: str) -> str:
     """Rendered text without whitespace or the panel's side borders."""
     return "".join(ch for ch in value if not ch.isspace() and ch not in (SIDE, "|"))
@@ -95,6 +101,7 @@ class TestStates:
 
     def test_unknown_state_is_shown_by_name(self) -> None:
         assert "Buffering" in render(state("buffering"))
+        assert "ReConnecting" in render(state("reConnecting"))
 
     def test_missing_state_reads_unknown(self) -> None:
         assert status_record({})["state"] == "unknown"
@@ -133,10 +140,16 @@ class TestData:
         for text in ("Groove Salad", "by SomaFM", "radio", PLAYING["track"]["source"]):
             assert text in out
         assert "focus" in out and "morning / weekday" in out
-        assert "Auto-play" in out and " on " in out
+        assert row(out, "Auto-play").endswith(" on")
 
     def test_auto_play_off(self) -> None:
-        assert "off" in render(PLAYING)
+        assert row(render(PLAYING), "Auto-play").endswith(" off")
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf")])
+    def test_non_finite_numbers_are_dropped(self, value: float) -> None:
+        track = {**PLAYING["track"], "duration": value}
+        record = status_record(state("playing", volume=value, track=track))
+        assert record["volume"] is None and record["track"]["duration"] is None
 
     def test_absent_metadata_is_omitted_not_invented(self) -> None:
         bare = {"state": "playing", "track": {"source": "/music/a.mp3", "source_type": "local"}}
@@ -289,6 +302,11 @@ class TestCli:
 
     def test_bare_mc_matches_status(self, runner, client) -> None:
         assert runner.invoke(main, []).stdout == runner.invoke(main, ["status"]).stdout
+
+    def test_bare_mc_matches_status_on_a_terminal(self, runner, client, tty) -> None:
+        bare = runner.invoke(main, []).stdout
+        assert "Now playing" in bare
+        assert bare == runner.invoke(main, ["status"]).stdout
 
     @pytest.mark.parametrize("args", [["status"], []], ids=["status", "bare"])
     def test_no_quote_version_or_github_by_default(self, runner, client, tty, args) -> None:
