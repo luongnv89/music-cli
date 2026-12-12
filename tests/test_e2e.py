@@ -738,3 +738,47 @@ class TestPlatformSmoke:
         from music_cli.config import get_config  # noqa: F401
 
         assert callable(get_config)
+
+
+# ===========================================================================
+# Exit codes (#200): 2 for invalid input, 1 for failures, errors on stderr
+# ===========================================================================
+
+
+class TestExitCodes:
+    def test_invalid_station_number_exits_2(self, runner: CliRunner) -> None:
+        with patch("music_cli.cli.radio.get_config") as mock_cfg_fn:
+            cfg = MagicMock()
+            cfg.get_radio_by_index.return_value = None
+            cfg.get_radios.return_value = [("Lofi", "https://stream.lofi.com")]
+            mock_cfg_fn.return_value = cfg
+            result = runner.invoke(main, ["radio", "play", "2"])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Error: Invalid station number. Choose between 1 and 1." in result.stderr
+
+    def test_invalid_youtube_number_exits_2(self, runner: CliRunner) -> None:
+        client = TestYtCommand()._make_client()
+        with patch("music_cli.cli.runtime.ensure_daemon", return_value=client):
+            result = runner.invoke(main, ["yt", "remove", "2"])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Error: Invalid number. Choose between 1 and 1." in result.stderr
+        client.youtube_remove.assert_not_called()
+
+    def test_unreachable_daemon_exits_1(self, runner: CliRunner, mock_client: MagicMock) -> None:
+        mock_client.status.side_effect = ConnectionError("daemon not running")
+        with patch("music_cli.cli.runtime.ensure_daemon", return_value=mock_client):
+            result = runner.invoke(main, ["status"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == "Error: daemon not running\n"
+
+    def test_daemon_error_reply_exits_1(self, runner: CliRunner) -> None:
+        client = MagicMock()
+        client.youtube_cached.return_value = {"error": "cache unreadable"}
+        with patch("music_cli.cli.runtime.ensure_daemon", return_value=client):
+            result = runner.invoke(main, ["yt", "list"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == "Error: cache unreadable\n"

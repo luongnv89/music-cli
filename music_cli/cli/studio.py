@@ -20,7 +20,10 @@ Output for doctor, plan, trace, build and revise is rendered by
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
+from typing import Any
 
 import click
 
@@ -32,13 +35,28 @@ from ..studio.trace import DEFAULT_DIST_DIR
 from .app import main
 from .common import AliasedGroup, supports_json
 
+# Tests replace this to drive the progress line with a fake clock and console.
+progress_factory: Callable[[str], AbstractContextManager[Any]] | None = None
+
 
 def _resolve_project(project: str, dist_dir: str) -> Path:
     """Resolve ``dist/<project>/`` or fail with a clear error."""
+    from .output import fail
+
     proj = _trace.project_dir(dist_dir, project)
     if not proj.is_dir():
-        raise click.ClickException(f"no build project '{project}' under {dist_dir}/")
+        fail(
+            f"no build project '{project}' under {dist_dir}/",
+            "Check the project name, or pass the directory that holds it with --dist-dir.",
+        )
     return proj
+
+
+def _progress(label: str) -> AbstractContextManager[Any]:
+    """Elapsed time on interactive stderr while a build runs (it has no progress hook)."""
+    from .progress import DelayedProgress
+
+    return (progress_factory or DelayedProgress)(label)
 
 
 @main.group("studio", cls=AliasedGroup)
@@ -75,14 +93,13 @@ def studio_doctor(dist_dir: str) -> None:
 )
 def studio_plan(project: str, dist_dir: str) -> None:
     """Print plan.yaml for PROJECT (parsed plan with --format json)."""
+    from .output import fail
     from .studio_view import emit_plan
 
     proj = _resolve_project(project, dist_dir)
     plan_file = proj / _trace.PLAN_FILENAME
     if not plan_file.exists():
-        raise click.ClickException(
-            f"no plan at {plan_file} (run a build before generating the project)"
-        )
+        fail(f"no plan at {plan_file}", "Run a build first: mc studio build <brief.yaml>")
     emit_plan(plan_file)
 
 
@@ -97,14 +114,13 @@ def studio_plan(project: str, dist_dir: str) -> None:
 )
 def studio_trace(project: str, dist_dir: str) -> None:
     """Show the trace.jsonl decision log for PROJECT."""
+    from .output import fail
     from .studio_view import emit_trace
 
     proj = _resolve_project(project, dist_dir)
     trace_file = proj / _trace.TRACE_FILENAME
     if not trace_file.exists():
-        raise click.ClickException(
-            f"no trace at {trace_file} (run a build before inspecting the project)"
-        )
+        fail(f"no trace at {trace_file}", "Run a build first: mc studio build <brief.yaml>")
     emit_trace(_trace.load_trace(trace_file), project)
 
 
@@ -159,6 +175,7 @@ def studio_build(
     from_playlist: str | None,
 ) -> None:
     """Run the build for the YAML BRIEF file."""
+    from .output import fail
     from .studio_view import emit_build_summary
 
     if resume and force:
@@ -177,14 +194,14 @@ def studio_build(
                 err=True,
             )
         except OSError as exc:
-            raise click.ClickException(str(exc)) from exc
+            fail(exc)
         except Exception as exc:
-            raise click.ClickException(f"failed to extract taste profile: {exc}") from exc
+            fail(f"failed to extract taste profile: {exc}")
 
     try:
         parsed = load_brief_from_yaml(brief)
     except BuildError as exc:
-        raise click.ClickException(str(exc)) from exc
+        fail(exc)
 
     # Merge taste profile into the brief if provided
     if taste_profile is not None:
@@ -192,18 +209,18 @@ def studio_build(
 
     service = BuildService(dist_dir=dist_dir)
     try:
-        result = service.run(parsed, force=force, confirm=confirm, no_h3=no_h3)
+        # The taste-profile line above is already out before the progress line starts.
+        with _progress(f"Building {parsed.project_id}"):
+            result = service.run(parsed, force=force, confirm=confirm, no_h3=no_h3)
     except BuildError as exc:
-        if exc.stage != "plan":
-            resume_flags = "--resume"
-            if no_h3:
-                resume_flags += " --no-h3"
-            elif confirm:
-                resume_flags += " --confirm"
-            hint = f" Resume with `mc studio build {resume_flags} {brief}`."
-        else:
-            hint = ""
-        raise click.ClickException(f"{exc}{hint}") from exc
+        if exc.stage == "plan":
+            fail(exc)
+        resume_flags = "--resume"
+        if no_h3:
+            resume_flags += " --no-h3"
+        elif confirm:
+            resume_flags += " --confirm"
+        fail(exc, f"Resume with `mc studio build {resume_flags} {brief}`.")
     emit_build_summary(result)
 
 
@@ -228,12 +245,13 @@ def studio_revise(project: str, intent: str, dist_dir: str) -> None:
 
         mc studio revise my-project "Change the final scene to dawn"
     """
+    from .output import fail
     from .studio_view import emit_build_summary
 
     service = BuildService(dist_dir=dist_dir)
     try:
-        result = service.revise(project, intent)
+        with _progress(f"Revising {project}"):
+            result = service.revise(project, intent)
     except BuildError as exc:
-        hint = f" Check the plan at `mc studio plan {project}`."
-        raise click.ClickException(f"{exc}{hint}") from exc
+        fail(exc, f"Check the plan at `mc studio plan {project}`.")
     emit_build_summary(result, action="revise", intent=intent)

@@ -137,8 +137,9 @@ class TestKeyRoundTrip:
     def test_delete_declined_keeps_key(self, runner, fake_keyring):
         fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
         result = runner.invoke(main, ["cloud", "key", "delete", "gmi"], input="n\n")
-        assert result.exit_code == 1
+        assert result.exit_code == 0
         assert "Delete the stored API key?" in result.stderr
+        assert result.stderr.endswith("Cancelled.\n") and result.stdout == ""
         assert fake_keyring.get_password(KEYRING_SERVICE, "gmi") == SECRET
 
     def test_delete_removes_key(self, runner, fake_keyring):
@@ -406,3 +407,32 @@ class TestSecretsModule:
         monkeypatch.setattr(builtins, "__import__", blocked)
         with pytest.raises(secrets.KeyringUnavailable):
             secrets.load_keyring()
+
+
+class TestPingProgressAndErrors:
+    """#200: ping shows elapsed time on stderr; key errors carry a hint line."""
+
+    def test_probes_run_inside_progress_and_json_stays_clean(
+        self, runner, fake_keyring, patch_adapter, progress_recorder
+    ):
+        from music_cli.cli import cloud as cloud_mod
+
+        progress = progress_recorder(cloud_mod)
+        fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
+        adapter = FakeAdapter(ok=True)
+        patch_adapter({"gmi": adapter})
+        result = runner.invoke(main, ["--format", "json", "cloud", "ping", "gmi"])
+        assert result.exit_code == 0, result.output
+        assert progress.labels == ["Pinging cloud providers"]
+        assert progress.endings == [None]
+        assert json.loads(result.stdout)[0]["status"] == "reachable"
+        assert result.stderr == ""
+        assert adapter.calls
+
+    def test_missing_key_error_then_hint(self, runner, fake_keyring):
+        result = runner.invoke(main, ["cloud", "key", "get", "gmi"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == (
+            "Error: No API key stored for 'gmi'.\nSet one with: mc cloud key set gmi\n"
+        )

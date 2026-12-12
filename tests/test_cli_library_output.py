@@ -313,8 +313,9 @@ class TestRadioActions:
     def test_play_invalid_points_to_list(self, runner, cfg) -> None:
         write_radios(cfg, SAMPLE)
         result = runner.invoke(main, ["radio", "play", "9"])
-        assert result.exit_code == 1
-        assert "Choose between 1 and 3." in result.stderr
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Error: Invalid station number. Choose between 1 and 3." in result.stderr
         assert "mc radio list" in result.stderr
 
     def test_remove_cancel_keeps_file(self, runner, cfg) -> None:

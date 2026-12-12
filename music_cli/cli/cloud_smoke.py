@@ -12,8 +12,10 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import click
 
@@ -38,15 +40,20 @@ MUSIC_LYRICS = (
 MUSIC_PROMPT = "Indie folk, melancholic, warm acoustic guitar, slow tempo"
 SPEECH_TEXT = "coder-music-cli smoke test: MiniMax Speech 2.8 via GMI Cloud."
 
+# Tests replace this to drive the progress line with a fake clock and console.
+progress_factory: Callable[[str], AbstractContextManager[Any]] | None = None
+
 
 def _load_httpx():
     try:
         import httpx
-    except ImportError as exc:
-        raise click.ClickException(
-            "The 'httpx' package is not installed.\n"
-            "Install it with: pip install 'coder-music-cli[gmi]'"
-        ) from exc
+    except ImportError:
+        from .output import fail
+
+        fail(
+            "The 'httpx' package is not installed.",
+            "Install it with: pip install 'coder-music-cli[gmi]'",
+        )
     return httpx
 
 
@@ -307,27 +314,29 @@ def register_cloud_smoke(cloud_group):
         --output-dir and prints timestamp/latency/size/format per check.
         """
         from .cloud import KEYRING_SERVICE, _load_keyring
+        from .output import fail
+        from .progress import DelayedProgress
 
         api_key = _load_keyring().get_password(KEYRING_SERVICE, "gmi")
         if not api_key:
-            raise click.ClickException(
-                "No GMI Cloud API key stored.\nSet one with: mc cloud key set gmi"
-            )
+            fail("No GMI Cloud API key stored.", "Set one with: mc cloud key set gmi")
 
         httpx = _load_httpx()
 
         def client_factory():
             return httpx.Client(timeout=poll_timeout)
 
-        results = run_all_checks(
-            client_factory,
-            api_key,
-            output_dir=output_dir,
-            m3_model=m3_model,
-            skips=tuple(skips),
-            poll_timeout=poll_timeout,
-            poll_interval=poll_interval,
-        )
+        # A queued job can take minutes (--poll-timeout), so show the elapsed time.
+        with (progress_factory or DelayedProgress)("Running cloud smoke checks"):
+            results = run_all_checks(
+                client_factory,
+                api_key,
+                output_dir=output_dir,
+                m3_model=m3_model,
+                skips=tuple(skips),
+                poll_timeout=poll_timeout,
+                poll_interval=poll_interval,
+            )
 
         # Persist the M3 text response so three files land in dist/_smoke.
         for result in results:

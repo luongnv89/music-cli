@@ -25,15 +25,14 @@ stdout.
 from __future__ import annotations
 
 import math
-import sys
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any
 
 import click
 from rich.constrain import Constrain
 
 from music_cli.cli.dashboard import status_record
-from music_cli.cli.output import echo_err, emit_json, is_json
+from music_cli.cli.output import emit_json, fail, is_json
 from music_cli.cli.render import METER_MAX_BAR, Meter, escape_control
 from music_cli.cli.style import get_caps, make_console
 
@@ -51,12 +50,6 @@ ACTIONS: dict[str, tuple[str, str, str, str]] = {
 VOLUME_LABEL = "Volume"
 # Label, a space, the longest bar, a space and "100%".
 VOLUME_WIDTH = len(VOLUME_LABEL) + 1 + METER_MAX_BAR + 1 + 4
-
-
-def fail(message: Any) -> NoReturn:
-    """Write ``Error: <message>`` to stderr and exit 1."""
-    echo_err(f"Error: {escape_control(str(message))}")
-    sys.exit(1)
 
 
 def checked(response: Any) -> Mapping[str, Any]:

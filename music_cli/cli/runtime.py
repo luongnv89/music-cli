@@ -1,11 +1,11 @@
-"""Runtime services shared by commands: daemon lifecycle and animation."""
+"""Runtime services shared by commands: daemon lifecycle and the composing line."""
 
 import logging
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
+from types import TracebackType
 from typing import IO, Any
 
 import click
@@ -18,41 +18,49 @@ from ..platform import get_path_provider, is_windows
 logger = logging.getLogger(__name__)
 
 
-class ComposingAnimation:
-    """Animated text display for AI music generation."""
+COMPOSING_LABEL = "Composing AI music"
 
-    def __init__(self):
-        self._stop_event = threading.Event()
-        self._thread: threading.Thread | None = None
+
+class ComposingAnimation:
+    """The progress line for `mc play -m ai`, a DelayedProgress under its old name.
+
+    It shows the label and the elapsed time on interactive stderr once the
+    generation has run for two seconds, and nothing on a pipe, a file or
+    TERM=dumb. Use it as a context manager so the line is erased however the
+    block ends; start() and stop() remain for existing callers.
+    """
+
+    def __init__(self) -> None:
+        from .progress import DelayedProgress  # keeps rich off the daemon-only paths
+
+        self._progress = DelayedProgress(COMPOSING_LABEL)
 
     def start(self) -> None:
-        """Start the composing animation."""
-        self._stop_event.clear()
-        self._thread = threading.Thread(target=self._animate, daemon=True)
-        self._thread.start()
+        self._progress.__enter__()
 
     def stop(self) -> None:
-        """Stop the animation."""
-        self._stop_event.set()
-        if self._thread:
-            self._thread.join(timeout=1.0)
-        # Clear the animation line
-        click.echo("\r" + " " * 40 + "\r", nl=False)
+        self._progress.__exit__(None, None, None)
 
-    def _animate(self) -> None:
-        """Animation loop."""
-        frames = ["composing", "composing.", "composing..", "composing..."]
-        idx = 0
-        while not self._stop_event.is_set():
-            click.echo(f"\r{frames[idx]}", nl=False)
-            idx = (idx + 1) % len(frames)
-            time.sleep(0.5)
+    def __enter__(self) -> "ComposingAnimation":
+        self.start()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self._progress.__exit__(exc_type, exc, tb)
 
 
 def ensure_daemon() -> DaemonClient:
     """Ensure daemon is running and return client."""
     if not is_daemon_running():
-        click.echo("Starting daemon...", err=True)
+        from .style import get_caps
+
+        if get_caps(err=True).is_tty:
+            click.echo("Starting daemon...", err=True)
         start_daemon_background()
         # Wait a bit for daemon to start
         for _ in range(10):
@@ -60,10 +68,13 @@ def ensure_daemon() -> DaemonClient:
             if is_daemon_running():
                 break
         else:
-            log_path = _daemon_log_path()
-            click.echo("Failed to start daemon", err=True)
-            click.echo(f"Daemon startup log: {log_path}", err=True)
-            sys.exit(1)
+            from .output import fail
+
+            fail(
+                "Failed to start daemon",
+                f"Daemon startup log: {_daemon_log_path()}\n"
+                "Fix the cause it reports, then retry or run: mc daemon start",
+            )
 
     return DaemonClient()
 

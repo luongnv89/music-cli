@@ -480,7 +480,10 @@ class TestFailureCleanup:
             config.return_value.validate_ai_model.return_value = False
             config.return_value.list_ai_models.return_value = ["musicgen-small"]
             result = runner.invoke(main, ["ai", "play", "-m", "nope"])
-        assert result.exit_code == 1
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Error: Unknown or disabled model 'nope'" in result.stderr
+        assert "Available models: musicgen-small" in result.stderr
         assert progress.bars == []
         client.ai_play.assert_not_called()
 
@@ -560,10 +563,18 @@ class TestReplay:
         assert "['odd', 1]" in result.stderr
 
     def test_replay_error_exits_1(self, runner, client) -> None:
-        client.ai_replay.return_value = {"error": "Invalid index. Choose between 1 and 3"}
-        result = runner.invoke(main, ["ai", "replay", "9"])
+        client.ai_replay.return_value = {"error": "Audio player failed to start"}
+        result = runner.invoke(main, ["ai", "replay", "3"])
         assert result.exit_code == 1
-        assert "Invalid index" in result.stderr and result.stdout == ""
+        assert "Audio player failed to start" in result.stderr and result.stdout == ""
+
+    def test_out_of_range_replay_is_invalid_input(self, runner, client) -> None:
+        result = runner.invoke(main, ["ai", "replay", "9"])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Error: Invalid track number. Choose between 1 and 3." in result.stderr
+        assert "mc ai list" in result.stderr
+        client.ai_replay.assert_not_called()
 
 
 class TestRemove:
@@ -600,19 +611,20 @@ class TestRemove:
         assert result.exit_code == 0
         assert stdout_after_confirm(result.stdout, "y") == "Removed: jazz\n"
 
-    @pytest.mark.parametrize(
-        ("tracks", "message"),
-        [
-            ([], "No AI tracks to remove."),
-            (TRACKS, "Invalid track number. Choose between 1 and 3."),
-        ],
-        ids=["empty", "out-of-range"],
-    )
-    def test_unknown_track_exits_1(self, runner, client, tracks, message) -> None:
-        client.ai_list.return_value = tracks
+    def test_empty_library_exits_1(self, runner, client) -> None:
+        client.ai_list.return_value = []
         result = runner.invoke(main, ["ai", "remove", "9"])
         assert result.exit_code == 1
-        assert message in result.stderr
+        assert "No AI tracks to remove." in result.stderr
+        client.ai_remove.assert_not_called()
+
+    def test_out_of_range_number_is_invalid_input(self, runner, client) -> None:
+        client.ai_list.return_value = TRACKS
+        result = runner.invoke(main, ["ai", "remove", "9"])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Error: Invalid track number. Choose between 1 and 3." in result.stderr
+        assert "mc ai list" in result.stderr
         client.ai_remove.assert_not_called()
 
 
@@ -924,21 +936,22 @@ class TestModelDownload:
         assert result.exit_code == 1
         assert download_progress.exits == 1 and not download_progress.bars[0].visible
 
-    @pytest.mark.parametrize(
-        "model_id,message",
-        [
-            ("ace-music-v1-flash", "is remote-managed; no local download is needed"),
-            ("musicgen-large", "Model 'musicgen-large' is disabled"),
-        ],
-    )
-    def test_refused_before_any_progress(
-        self, runner, manager, download_progress, model_id, message
+    def test_remote_model_refused_before_any_progress(
+        self, runner, manager, download_progress
     ) -> None:
-        if model_id == "musicgen-large":
-            manager.validate_model.return_value = (False, message)
-        result = runner.invoke(main, ["ai", "model", "download", model_id])
+        result = runner.invoke(main, ["ai", "model", "download", "ace-music-v1-flash"])
         assert result.exit_code == 1
-        assert message in result.stderr and result.stdout == ""
+        assert "is remote-managed; no local download is needed" in result.stderr
+        assert result.stdout == ""
+        assert download_progress.bars == []
+        manager.download_model.assert_not_called()
+
+    def test_disabled_model_is_invalid_input(self, runner, manager, download_progress) -> None:
+        manager.validate_model.return_value = (False, "Model 'musicgen-large' is disabled")
+        result = runner.invoke(main, ["ai", "model", "download", "musicgen-large"])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Error: Model 'musicgen-large' is disabled" in result.stderr
         assert download_progress.bars == []
         manager.download_model.assert_not_called()
 
@@ -971,22 +984,22 @@ class TestModelDownload:
         assert result.exit_code == 0, result.output
         assert hub_bars["calls"] == ["off"] and hub_bars["disabled"] is True
 
-    def test_hub_bars_untouched_on_a_dumb_terminal(
+    def test_hub_bars_quiet_on_a_dumb_terminal(
         self, runner, manager, terminal, download_progress, hub_bars, monkeypatch
     ) -> None:
-        monkeypatch.setenv("TERM", "dumb")  # no elapsed line, so keep the hub's bars
+        monkeypatch.setenv("TERM", "dumb")  # no elapsed line, and no redrawn bars either
         manager.download_model.return_value = (True, "Successfully downloaded 'musicgen-melody'")
         result = runner.invoke(main, ["ai", "model", "download", "musicgen-melody"])
         assert result.exit_code == 0, result.output
-        assert hub_bars["calls"] == []
+        assert hub_bars["calls"] == ["off", "on"] and hub_bars["disabled"] is False
 
-    def test_hub_bars_untouched_off_a_terminal(
+    def test_hub_bars_quiet_off_a_terminal(
         self, runner, manager, download_progress, hub_bars
     ) -> None:
         manager.download_model.return_value = (True, "Successfully downloaded 'musicgen-melody'")
         result = runner.invoke(main, ["ai", "model", "download", "musicgen-melody"])
         assert result.exit_code == 0, result.output
-        assert hub_bars["calls"] == []
+        assert hub_bars["calls"] == ["off", "on"] and hub_bars["disabled"] is False
 
 
 class TestModelDelete:
@@ -1022,7 +1035,6 @@ class TestModelDelete:
     @pytest.mark.parametrize(
         "model_id,message",
         [
-            ("ghost", "Unknown model 'ghost'"),
             ("ace-music-v1-flash", "there is no local cache to delete"),
             ("musicgen-melody", "Model 'musicgen-melody' is not downloaded."),
         ],
@@ -1031,8 +1043,15 @@ class TestModelDelete:
         result = runner.invoke(main, ["ai", "model", "delete", model_id], input="y\n")
         assert result.exit_code == 1
         assert message in result.stderr and self.PROMPT not in result.stderr
-        if model_id == "ghost":
-            assert "Available models: musicgen-small" in result.stderr
+        manager.delete_model.assert_not_called()
+
+    def test_unknown_model_is_invalid_input(self, runner, manager) -> None:
+        result = runner.invoke(main, ["ai", "model", "delete", "ghost"], input="y\n")
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Error: Unknown model 'ghost'" in result.stderr
+        assert "Available models: musicgen-small" in result.stderr
+        assert self.PROMPT not in result.stderr
         manager.delete_model.assert_not_called()
 
 
@@ -1061,8 +1080,17 @@ class TestModelDefault:
         assert result.exit_code == 0, result.output
         assert "mc ai play" in result.stdout and "Tip:" not in result.output
 
-    def test_rejected_default_exits_1(self, runner, manager) -> None:
-        manager.set_default_model.return_value = (False, "Model 'musicgen-large' is disabled")
-        result = runner.invoke(main, ["ai", "model", "default", "musicgen-large"])
-        assert result.exit_code == 1
-        assert "Model 'musicgen-large' is disabled" in result.stderr and result.stdout == ""
+    @pytest.mark.parametrize(
+        "model_id, message",
+        [
+            ("musicgen-large", "Model 'musicgen-large' is disabled"),
+            ("ghost", "Unknown model: ghost"),
+        ],
+        ids=["disabled", "unknown"],
+    )
+    def test_rejected_default_is_invalid_input(self, runner, manager, model_id, message) -> None:
+        manager.set_default_model.return_value = (False, message)
+        result = runner.invoke(main, ["ai", "model", "default", model_id])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert f"Error: {message}\nSee all models with: mc ai model" in result.stderr

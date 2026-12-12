@@ -85,7 +85,8 @@ class DaemonClient:
         """Send *request* over IPC and collect the raw response bytes.
 
         Transport layer only — connect, write, read-until-EOF, close.
-        Raises ConnectionError when the daemon cannot be reached.
+        Raises ConnectionError when the daemon cannot be reached, stops
+        answering within *timeout* or drops the connection.
         """
         sock = self._ipc_client.connect(self.socket_path, timeout)
         try:
@@ -98,6 +99,12 @@ class DaemonClient:
                 if not chunk:
                     break
                 response_data += chunk
+        except TimeoutError as e:
+            raise ConnectionError(f"Daemon not responding (timeout after {timeout:g}s)") from e
+        except ConnectionError:
+            raise
+        except OSError as e:
+            raise ConnectionError(f"Connection failed: {e}") from e
         finally:
             sock.close()
         return response_data
@@ -197,14 +204,18 @@ class DaemonClient:
         response = self.send_command("list_radios")
         return response.get("stations", [])
 
-    def list_history(self, limit: int = 20) -> list[dict]:
-        """List playback history."""
+    def list_history(self, limit: int = 20) -> list[dict] | dict[str, Any]:
+        """List playback history, or the daemon's error payload."""
         response = self.send_command("list_history", {"limit": limit})
+        if "error" in response:
+            return response
         return response.get("history", [])
 
-    def ai_list(self) -> list[dict]:
-        """List all AI-generated tracks."""
+    def ai_list(self) -> list[dict] | dict[str, Any]:
+        """List all AI-generated tracks, or the daemon's error payload."""
         response = self.send_command("ai_list")
+        if "error" in response:
+            return response
         return response.get("tracks", [])
 
     def ai_play(

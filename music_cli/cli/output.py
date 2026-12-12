@@ -14,20 +14,37 @@ marks itself with ``common.supports_json``; any other command rejects
 
 Colour settings (--no-color, NO_COLOR, FORCE_COLOR) never change the JSON or
 piped records. Diagnostics and prompts belong on stderr (``echo_err``,
-``print_error``, ``click.confirm(..., err=True)``), so stdout stays parseable.
+``print_error``, ``confirm_err``, ``prompt_err``), so stdout stays parseable.
+
+Failures (#200) go through ``fail`` (exit 1: the daemon, a remote service or
+the machine could not do it) or ``usage_error`` (exit 2: the user's input is
+invalid). Both write ``Error: <message>`` and an optional recovery hint to
+stderr and nothing to stdout.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
+import sys
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, NoReturn
 
 import click
 from rich.console import RenderableType
+from rich.text import Text
 
 from music_cli.cli.common import get_output_format
-from music_cli.cli.render import Cell, Column, DataTable, KeyValues, Panel, escape_control
+from music_cli.cli.render import (
+    Cell,
+    Column,
+    DataTable,
+    KeyValues,
+    Panel,
+    escape_control,
+    literal,
+    print_error,
+)
 from music_cli.cli.style import get_caps, make_console
 
 type Record = Mapping[str, Any]
@@ -143,3 +160,50 @@ def emit_object(record: Record, *, title: str | None = None) -> None:
 def echo_err(message: str = "") -> None:
     """Write a diagnostic line to stderr, keeping stdout for results."""
     click.echo(message, err=True)
+
+
+def confirm_err(text: str, **kwargs: Any) -> Any:
+    """``click.confirm`` with the prompt and the typed answer on stderr.
+
+    On Windows click passes the prompt's last character to the input function
+    without redirecting stdout, so that character (and any echoed answer) would
+    land on stdout. Redirecting here keeps stdout clean on every platform.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        return click.confirm(text, err=True, **kwargs)
+
+
+def prompt_err(text: str, **kwargs: Any) -> Any:
+    """``click.prompt`` on stderr on every platform; see ``confirm_err``."""
+    with contextlib.redirect_stdout(sys.stderr):
+        return click.prompt(text, err=True, **kwargs)
+
+
+def fail(message: Any, hint: str | None = None) -> NoReturn:
+    """Report a failure on stderr and exit 1.
+
+    A terminal gets render.ErrorMessage: the error glyph and an indented
+    hint. A pipe or file gets ``Error: <message>`` and then the hint lines as
+    written, with no glyph and no wrapping, so each line stays whole for grep
+    and scripts. Control characters are escaped, so the message stays on one
+    line and a multi-line hint keeps only its own line breaks.
+    """
+    hints = [] if hint is None else [escape_control(line) for line in hint.split("\n")]
+    if get_caps(err=True).is_tty:
+        print_error(str(message), Text("\n".join(hints), style="hint") if hints else None)
+    else:
+        for line in [f"Error: {literal(str(message)).plain}", *hints]:
+            click.echo(line, err=True, color=False)
+    sys.exit(1)
+
+
+def usage_error(message: str, hint: str | None = None) -> NoReturn:
+    """Reject invalid user input with Click's usage error (exit 2).
+
+    Click prints the usage line and its ``-h`` pointer, then
+    ``Error: <message>`` and the hint on the line after it.
+    """
+    text = escape_control(message)
+    if hint is not None:
+        text += "\n" + hint
+    raise click.UsageError(text, ctx=click.get_current_context(silent=True))

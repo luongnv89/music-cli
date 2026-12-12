@@ -661,9 +661,9 @@ class TestHistoryGroup:
     @patch("music_cli.cli.runtime.ensure_daemon")
     def test_history_play_number(self, mock_daemon, runner, mock_daemon_client):
         mock_daemon.return_value = mock_daemon_client
-        result = runner.invoke(main, ["history", "play", "3"])
+        result = runner.invoke(main, ["history", "play", "2"])
         assert result.exit_code == 0
-        mock_daemon_client.play.assert_called_once_with(PlayRequest(mode="history", index=3))
+        mock_daemon_client.play.assert_called_once_with(PlayRequest(mode="history", index=2))
 
     @patch("music_cli.cli.runtime.ensure_daemon")
     def test_h_alias_play(self, mock_daemon, runner, mock_daemon_client):

@@ -693,6 +693,80 @@ class TestDelayedProgress:
         timer.cancel()
 
 
+class TestComposingAnimation:
+    """The old ComposingAnimation name now drives DelayedProgress (#200)."""
+
+    @pytest.fixture
+    def composing(self, monkeypatch, interactive):
+        from music_cli.cli.runtime import ComposingAnimation
+
+        stream = FakeStream(tty=True)
+        made = []
+
+        def delayed(label, **kwargs):
+            bar, timers, clock = progress_for(stream, **kwargs)
+            bar.label = label
+            made.append((bar, timers, clock))
+            return bar
+
+        monkeypatch.setattr(progress_mod, "DelayedProgress", delayed)
+        return ComposingAnimation, stream, made
+
+    def test_hidden_for_two_seconds_then_elapsed_then_cleared(self, composing) -> None:
+        animation_cls, stream, made = composing
+        with animation_cls():
+            bar, timers, clock = made[0]
+            assert [timer.delay for timer in timers] == [2.0]
+            assert not bar.visible
+            clock.now += 7
+            timers[0].fire()
+            assert bar.visible
+        assert not bar.visible
+        out = stream.getvalue()
+        assert "Composing AI music  7s" in ANSI.sub("", out)
+        assert ERASE_LINE in out.rsplit("Composing AI music", 1)[1]
+
+    def test_start_and_stop_still_work(self, composing) -> None:
+        animation_cls, stream, made = composing
+        animation = animation_cls()
+        animation.start()
+        made[0][1][0].fire()
+        assert made[0][0].visible
+        animation.stop()
+        assert not made[0][0].visible and made[0][1][0].cancelled
+
+    @pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
+    def test_cleared_when_the_block_raises(self, composing, error) -> None:
+        animation_cls, stream, made = composing
+        with pytest.raises(error), animation_cls():
+            made[0][1][0].fire()
+            raise error()
+        assert not made[0][0].visible
+        assert ERASE_LINE in stream.getvalue().rsplit("Composing AI music", 1)[1]
+
+    def test_nothing_written_off_a_terminal(self, capsys) -> None:
+        from music_cli.cli.runtime import ComposingAnimation
+
+        with ComposingAnimation():
+            pass
+        assert capsys.readouterr() == ("", "")
+
+
+class TestProgressAndFail:
+    def test_fail_inside_progress_clears_the_line_first(self, interactive, capsys) -> None:
+        from music_cli.cli.output import fail
+
+        stream = FakeStream(tty=True)
+        bar, timers, _ = progress_for(stream)
+        with pytest.raises(SystemExit) as exit_info, bar:
+            timers[0].fire()
+            fail("daemon not running")
+        assert exit_info.value.code == 1
+        assert not bar.visible
+        assert ERASE_LINE in stream.getvalue().rsplit("Generating", 1)[1]
+        assert capsys.readouterr().err == "Error: daemon not running\n"
+
+
 class TestPlainRichConsole:
     def test_components_fall_back_to_the_consoles_own_capabilities(self) -> None:
         from rich.console import Console

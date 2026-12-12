@@ -483,3 +483,38 @@ class TestPresentation:
     )
     def test_format_size(self, size, expected):
         assert format_size(size) == expected
+
+
+class TestSmokeProgressAndErrors:
+    """#200: smoke shows elapsed time on stderr; setup errors carry a hint line."""
+
+    def test_checks_run_inside_progress_and_json_stays_clean(
+        self, runner, fake_keyring, fake_httpx, tmp_path, progress_recorder
+    ):
+        from music_cli.cli import cloud_smoke as smoke_mod
+
+        progress = progress_recorder(smoke_mod)
+        fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
+        _install_shared(fake_httpx, _mixed_script())
+        outdir = tmp_path / "p"
+        result = runner.invoke(
+            main, ["--format", "json", "cloud", "smoke", "--output-dir", str(outdir)]
+        )
+        assert result.exit_code == 1
+        assert progress.labels == ["Running cloud smoke checks"]
+        assert progress.endings == [None]
+        assert json.loads(result.stdout)["summary_path"] == str(outdir / "summary.json")
+
+    def test_no_key_fails_before_progress_with_hint_line(
+        self, runner, fake_keyring, progress_recorder
+    ):
+        from music_cli.cli import cloud_smoke as smoke_mod
+
+        progress = progress_recorder(smoke_mod)
+        result = runner.invoke(main, ["cloud", "smoke"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == (
+            "Error: No GMI Cloud API key stored.\nSet one with: mc cloud key set gmi\n"
+        )
+        assert progress.labels == []
