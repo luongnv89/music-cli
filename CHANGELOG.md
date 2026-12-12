@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Restore a green CI baseline: feed `grep -q` from a here-string or process substitution in `install.sh` and `scripts/validate-dev-setup.sh` (shellcheck 0.12.0 SC2337; no behavior change), and bump the vulnerable dev pins in `constraints-dev.txt` (filelock 4.5.1, setuptools 84.2.1, virtualenv 21.17.4, packaging 26.4) so the pip-audit job passes ([#207](https://github.com/luongnv89/music-cli/issues/207)).
+
 ## [0.12.0] - 2026-10-19
 
 ### Added
