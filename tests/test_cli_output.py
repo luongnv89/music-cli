@@ -363,6 +363,7 @@ class TestPromptsOnStderr:
         from music_cli.cli import runtime
 
         client = MagicMock()
+        client.ai_list.return_value = [{"index": 1, "prompt": "calm piano"}]
         client.ai_replay.return_value = {"status": "file_missing", "prompt": "calm piano"}
         monkeypatch.setattr(runtime, "ensure_daemon", lambda: client)
         result = runner.invoke(main, ["ai", "replay", "1"], input="n\n")
@@ -374,7 +375,7 @@ class TestPromptsOnStderr:
 
     @pytest.mark.parametrize(
         "answer, args, exit_code, deleted",
-        [("y\n", [], 0, True), ("n\n", [], 1, False), ("", ["--yes"], 0, True)],
+        [("y\n", [], 0, True), ("n\n", [], 0, False), ("", ["--yes"], 0, True)],
         ids=["yes", "no", "flag"],
     )
     def test_key_delete_confirms_on_stderr(
@@ -391,6 +392,7 @@ class TestPromptsOnStderr:
         assert result.exit_code == exit_code, result.output
         assert "Delete the stored API key?" not in result.stdout
         assert ("Delete the stored API key?" in result.stderr) is not bool(args)
+        assert ("Cancelled." in result.stderr) is not deleted
         assert calls == (["gmi"] if deleted else [])
 
     def test_api_key_prompt_on_stderr(self, runner, monkeypatch) -> None:
@@ -448,6 +450,23 @@ def daemon(monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(runtime, "ensure_daemon", lambda: _Daemon(outcome))
 
     return install
+
+
+@pytest.fixture
+def daemon_socket(monkeypatch: pytest.MonkeyPatch):
+    """A real DaemonClient over a fake socket; tests script its sendall and recv."""
+    from unittest.mock import MagicMock
+
+    from music_cli import client as client_mod
+    from music_cli.cli import runtime
+
+    sock = MagicMock()
+    sock.recv.return_value = b""
+    ipc = MagicMock()
+    ipc.connect.return_value = sock
+    monkeypatch.setattr(client_mod, "get_ipc_client", lambda: ipc)
+    monkeypatch.setattr(runtime, "ensure_daemon", client_mod.DaemonClient)
+    return sock
 
 
 # Commands that check the daemon's reply for an error payload.
@@ -525,8 +544,170 @@ class TestErrorStreams:
             "    Linux: apt install ffmpeg",
         ]
 
+    KEYRING_ERROR = (
+        "The 'keyring' package is not installed.\n"
+        "Install it with: pip install 'coder-music-cli[gmi]'"
+    )
+
+    @pytest.fixture
+    def no_keyring(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from music_cli.cli import cloud as cloud_mod
+
+        def missing():
+            raise cloud_mod._secrets.KeyringUnavailableError(self.KEYRING_ERROR)
+
+        monkeypatch.setattr(cloud_mod._secrets, "load_keyring", missing)
+
+    def test_missing_keyring_on_a_pipe(self, runner, no_keyring) -> None:
+        result = runner.invoke(main, ["cloud", "key", "get", "gmi"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == f"Error: {self.KEYRING_ERROR}\n"
+
+    def test_missing_keyring_on_a_terminal_has_glyph_and_hint(
+        self, runner, monkeypatch, no_keyring
+    ) -> None:
+        tty_stderr(monkeypatch)
+        result = runner.invoke(main, ["cloud", "key", "get", "gmi"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        err = [line.rstrip() for line in ANSI.sub("", result.stderr).splitlines()]
+        assert err == [
+            f"{CROSS} The 'keyring' package is not installed.",
+            "  Install it with: pip install 'coder-music-cli[gmi]'",
+        ]
+
+    @pytest.mark.parametrize(
+        "args",
+        [["history"], ["history", "list"], ["ai"], ["ai", "list"], ["ai", "remove", "1"]],
+        ids=" ".join,
+    )
+    def test_list_error_payload_is_not_an_empty_list(self, runner, daemon_socket, args) -> None:
+        daemon_socket.recv.side_effect = iter([b'{"error": "history file unreadable"}', b""])
+        result = runner.invoke(main, args, input="y\n")
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == "Error: history file unreadable\n"
+
+    @pytest.mark.parametrize("step", ["sendall", "recv"])
+    @pytest.mark.parametrize(
+        ("failure", "message"),
+        [
+            (TimeoutError("timed out"), "Daemon not responding (timeout after 10s)"),
+            (OSError("Bad file descriptor"), "Connection failed: Bad file descriptor"),
+            (ConnectionResetError("reset by peer"), "reset by peer"),
+        ],
+        ids=["timeout", "os-error", "reset"],
+    )
+    def test_transport_failure_is_an_error_not_a_traceback(
+        self, runner, daemon_socket, failure, message, step
+    ) -> None:
+        getattr(daemon_socket, step).side_effect = failure
+        result = runner.invoke(main, ["status"])
+        assert isinstance(result.exception, SystemExit)
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == f"Error: {message}\n"
+        daemon_socket.close.assert_called_once()
+
+
+INDEXED = [
+    (["history", "play"], "play", "Invalid number", "List entries with: mc history list"),
+    (["yt", "play"], "youtube_play", "Invalid number", "List entries with: mc yt list"),
+    (["ai", "replay"], "ai_replay", "Invalid track number", "List the tracks with: mc ai list"),
+]
+INDEXED_IDS = ["history play", "yt play", "ai replay"]
+
+
+@pytest.fixture
+def listed(monkeypatch: pytest.MonkeyPatch):
+    """A daemon client holding two history, YouTube and AI entries."""
+    from unittest.mock import MagicMock
+
+    from music_cli.cli import runtime
+
+    entries = [
+        {"index": 1, "title": "One", "prompt": "one"},
+        {"index": 2, "title": "Two", "prompt": "two"},
+    ]
+    client = MagicMock()
+    client.list_history.side_effect = lambda limit=20: entries[:limit]
+    client.youtube_cached.return_value = {"tracks": entries}
+    client.ai_list.return_value = entries
+    reply = {"status": "playing", "track": {"title": "Two", "source_type": "radio"}}
+    client.play.return_value = reply
+    client.youtube_play.return_value = reply
+    client.ai_replay.return_value = reply
+    monkeypatch.setattr(runtime, "ensure_daemon", lambda: client)
+    return client
+
 
 class TestInvalidInput:
+    @pytest.mark.parametrize(("command", "method", "error", "hint"), INDEXED, ids=INDEXED_IDS)
+    def test_last_number_reaches_the_daemon(
+        self, runner, listed, command, method, error, hint
+    ) -> None:
+        result = runner.invoke(main, [*command, "2"])
+        assert result.exit_code == 0, result.output
+        assert getattr(listed, method).call_count == 1
+
+    @pytest.mark.parametrize("number", ["3", "17"])
+    @pytest.mark.parametrize(("command", "method", "error", "hint"), INDEXED, ids=INDEXED_IDS)
+    def test_out_of_range_number_exits_2(
+        self, runner, listed, command, method, error, hint, number
+    ) -> None:
+        result = runner.invoke(main, [*command, number])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert f" {' '.join(command)} [OPTIONS] " in result.stderr
+        assert f"Error: {error}. Choose between 1 and 2.\n{hint}\n" in result.stderr
+        getattr(listed, method).assert_not_called()
+
+    @pytest.mark.parametrize(("command", "method", "error", "hint"), INDEXED, ids=INDEXED_IDS)
+    def test_number_zero_exits_2(self, runner, listed, command, method, error, hint) -> None:
+        result = runner.invoke(main, [*command, "0"])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Error: " in result.stderr
+        getattr(listed, method).assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("command", "method", "empty"),
+        [
+            (["history", "play"], "play", "No playback history yet."),
+            (["yt", "play"], "youtube_play", "No YouTube history yet."),
+            (["ai", "replay"], "ai_replay", "No AI tracks to replay."),
+        ],
+        ids=INDEXED_IDS,
+    )
+    def test_empty_list_is_a_failure(self, runner, listed, command, method, empty) -> None:
+        listed.list_history.side_effect = lambda limit=20: []
+        listed.youtube_cached.return_value = {"tracks": []}
+        listed.ai_list.return_value = []
+        result = runner.invoke(main, [*command, "1"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr.startswith(f"Error: {empty}\n")
+        getattr(listed, method).assert_not_called()
+
+    def test_history_beyond_the_listing_default_still_plays(self, runner, listed) -> None:
+        entries = [{"index": i, "title": f"Song {i}"} for i in range(1, 31)]
+        listed.list_history.side_effect = lambda limit=20: entries[:limit]
+        result = runner.invoke(main, ["history", "play", "25"])
+        assert result.exit_code == 0, result.output
+        listed.list_history.assert_called_once_with(limit=25)
+        assert listed.play.call_count == 1
+
+    def test_key_delete_rejects_unknown_provider_before_asking(self, runner, monkeypatch) -> None:
+        from music_cli.cli import cloud as cloud_mod
+
+        monkeypatch.setattr(cloud_mod, "_load_keyring", lambda: None)
+        result = runner.invoke(main, ["cloud", "key", "delete", "anthropic"], input="y\n")
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "unsupported provider 'anthropic'" in result.stderr
+        assert "Delete the stored API key?" not in result.stderr
+
     @pytest.mark.parametrize(
         "args", [["radio", "play", "9999"], ["radio", "remove", "9999"]], ids=["play", "remove"]
     )
@@ -637,3 +818,93 @@ class TestComposingProgress:
         result = runner.invoke(main, ["play", "-m", "radio"])
         assert result.exit_code == 0, result.output
         assert composing.labels == []
+
+
+class TestYoutubeProgress:
+    """mc play <YouTube URL> waits up to a minute; it gets the same transient line."""
+
+    URL = "https://youtube.com/watch?v=abc"
+    REPLY = {"track": {"title": "Clip", "source_type": "youtube"}}
+
+    @pytest.fixture
+    def loading(self, progress_recorder):
+        from music_cli.cli import progress
+
+        return progress_recorder(progress, "DelayedProgress")
+
+    @pytest.mark.parametrize(
+        "args",
+        [["play", URL], ["play", "-m", "youtube", URL], ["play", "-m", "yt", URL]],
+        ids=["detected", "youtube", "yt"],
+    )
+    def test_shown_around_the_request(self, runner, daemon, loading, args) -> None:
+        daemon(self.REPLY)
+        result = runner.invoke(main, args)
+        assert result.exit_code == 0, result.output
+        assert loading.labels == ["Loading YouTube audio"]
+        assert loading.endings == [None]
+        assert result.stdout == f"{PLAY} Playing: Clip [youtube]\n"
+
+    @pytest.mark.parametrize("error", [ConnectionError, KeyboardInterrupt])
+    def test_closed_when_the_request_fails(self, runner, daemon, loading, error) -> None:
+        daemon(error("daemon not running"))
+        result = runner.invoke(main, ["play", self.URL])
+        assert result.exit_code == 1
+        assert loading.endings == [error]
+        assert result.stdout == ""
+
+    def _client(self, monkeypatch, on_play) -> None:
+        from music_cli.cli import runtime
+
+        class Client:
+            def play(self, _request):
+                on_play()
+                return TestYoutubeProgress.REPLY
+
+        monkeypatch.setattr(runtime, "ensure_daemon", Client)
+        monkeypatch.setattr(playback_mod, "check_ffplay_available", lambda: True)
+
+    def test_elapsed_after_two_seconds_on_a_terminal_then_cleared(
+        self, runner, monkeypatch
+    ) -> None:
+        from unittest.mock import MagicMock
+
+        from music_cli.cli import progress
+        from music_cli.cli.style import make_console
+
+        monkeypatch.setenv("TERM", "xterm-256color")
+        stream = TestTerminalRendering.Tty()
+        now = [100.0]
+        timers: list[MagicMock] = []
+        real = progress.DelayedProgress
+
+        def timer(delay, callback):
+            timers.append(MagicMock(delay=delay, callback=callback))
+            return timers[-1]
+
+        def delayed(label):
+            console = make_console(stream=stream, env={"TERM": "xterm"}, no_color=False)
+            return real(label, console=console, clock=lambda: now[0], timer=timer)
+
+        def slow_request() -> None:
+            now[0] += 3
+            timers[0].callback()
+
+        monkeypatch.setattr(progress, "DelayedProgress", delayed)
+        self._client(monkeypatch, slow_request)
+        result = runner.invoke(main, ["play", self.URL])
+        assert result.exit_code == 0, result.output
+        assert [t.delay for t in timers] == [2.0]
+        timers[0].cancel.assert_called_once()
+        shown = stream.getvalue()
+        assert "Loading YouTube audio  3s" in ANSI.sub("", shown)
+        assert "\x1b[2K" in shown.rsplit("Loading YouTube audio", 1)[1]
+        assert result.stdout == f"{PLAY} Playing: Clip [youtube]\n"
+        assert result.stderr == ""
+
+    def test_nothing_on_a_pipe(self, runner, monkeypatch) -> None:
+        self._client(monkeypatch, lambda: None)
+        result = runner.invoke(main, ["play", self.URL])
+        assert result.exit_code == 0, result.output
+        assert result.stdout == f"{PLAY} Playing: Clip [youtube]\n"
+        assert result.stderr == ""

@@ -1,6 +1,6 @@
 """Playback transport commands: play, stop, pause, resume, status, next, vol."""
 
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -182,9 +182,15 @@ def _run_play(options: PlayOptions) -> None:
 
     client = runtime.ensure_daemon()
 
-    # AI generation is slow: the composing line is erased before any result,
-    # error or interruption reaches the terminal.
-    progress = runtime.ComposingAnimation() if mode == "ai" else nullcontext()
+    # AI generation and YouTube extraction are slow: the progress line is
+    # erased before any result, error or interruption reaches the terminal.
+    progress: AbstractContextManager[object] = nullcontext()
+    if mode == "ai":
+        progress = runtime.ComposingAnimation()
+    elif mode in ("youtube", "yt"):
+        from .progress import DelayedProgress
+
+        progress = DelayedProgress("Loading YouTube audio")
     try:
         with progress:
             response = client.play(

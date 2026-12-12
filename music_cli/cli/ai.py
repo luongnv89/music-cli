@@ -50,10 +50,13 @@ def ai_list():
     client = runtime.ensure_daemon()
 
     try:
-        emit_ai_list(client.ai_list())
-
+        tracks = client.ai_list()
     except ConnectionError as e:
         fail(e)
+
+    if isinstance(tracks, dict):
+        fail(tracks["error"])
+    emit_ai_list(tracks)
 
 
 @ai_group.command("play")
@@ -152,6 +155,7 @@ def ai_replay(index):
     client = runtime.ensure_daemon()
 
     try:
+        _find_track(client, index, "replay")
         response = client.ai_replay(index)
 
         if response.get("status") == "file_missing":
@@ -211,30 +215,37 @@ def ai_models_group(ctx):
         ctx.invoke(ai_models_list)
 
 
+def _find_track(client, index: int, action: str) -> dict:
+    """The listed AI track numbered INDEX; exits 1 on an empty library, 2 if out of range."""
+    from .output import fail, usage_error
+
+    tracks = client.ai_list()
+    if isinstance(tracks, dict):
+        fail(tracks["error"])
+    track = next((t for t in tracks if t.get("index") == index), None)
+    if not track:
+        if not tracks:
+            fail(f"No AI tracks to {action}.", "Generate one with: mc ai play")
+        usage_error(
+            f"Invalid track number. Choose between 1 and {len(tracks)}.",
+            "List the tracks with: mc ai list",
+        )
+    return track
+
+
 @ai_group.command("remove")
 @click.argument("index", type=int)
 def ai_remove(index):
     """Remove an AI track and its audio file."""
     from .ai_view import ai_record, format_duration, format_played
-    from .output import fail, usage_error
+    from .output import fail
     from .render import escape_control
 
     client = runtime.ensure_daemon()
 
     try:
         # First get the track info to show confirmation
-        tracks = client.ai_list()
-        track = next((t for t in tracks if t.get("index") == index), None)
-
-        if not track:
-            if not tracks:
-                fail("No AI tracks to remove.", "Generate one with: mc ai play")
-            usage_error(
-                f"Invalid track number. Choose between 1 and {len(tracks)}.",
-                "List the tracks with: mc ai list",
-            )
-
-        record = ai_record(track)
+        record = ai_record(_find_track(client, index, "remove"))
         prompt = str(record["prompt"] or "Unknown")
         click.echo(f"Track #{index}: {escape_control(prompt)}", err=True)
         details = (

@@ -197,11 +197,20 @@ def youtube_cached():
 @click.argument("number", type=int)
 def youtube_play(number):
     """Play cached YouTube track NUMBER offline."""
-    from .output import fail
+    from .output import fail, usage_error
 
     client = runtime.ensure_daemon()
 
     try:
+        cached_response = client.youtube_cached()
+        if "error" in cached_response:
+            fail(cached_response["error"])
+        tracks = cached_response.get("tracks", [])
+        if not any(t.get("index") == number for t in tracks):
+            if not tracks:
+                fail(EMPTY_MESSAGE, f"Play a YouTube URL to add it: {EMPTY_ACTIONS[0][0]}")
+            usage_error(f"Invalid number. Choose between 1 and {len(tracks)}.", LIST_HINT)
+
         response = client.youtube_play(number)
 
         if "error" in response:

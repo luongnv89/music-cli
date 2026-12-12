@@ -138,7 +138,7 @@ class TestGmiExtraDeclaration:
 
 
 class TestLazyImport:
-    def test_load_keyring_raises_actionable_error_without_dependency(self, monkeypatch):
+    def test_load_keyring_raises_actionable_error_without_dependency(self, monkeypatch, capsys):
         import builtins
 
         real_import = builtins.__import__
@@ -149,6 +149,7 @@ class TestLazyImport:
             return real_import(name, *args, **kwargs)
 
         monkeypatch.setattr(builtins, "__import__", _no_keyring)
-        with pytest.raises(Exception) as excinfo:
+        with pytest.raises(SystemExit) as excinfo:
             _load_keyring()
-        assert "coder-music-cli[gmi]" in str(excinfo.value)
+        assert excinfo.value.code == 1
+        assert "coder-music-cli[gmi]" in capsys.readouterr().err

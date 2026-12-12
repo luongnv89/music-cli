@@ -137,8 +137,9 @@ class TestKeyRoundTrip:
     def test_delete_declined_keeps_key(self, runner, fake_keyring):
         fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
         result = runner.invoke(main, ["cloud", "key", "delete", "gmi"], input="n\n")
-        assert result.exit_code == 1
+        assert result.exit_code == 0
         assert "Delete the stored API key?" in result.stderr
+        assert result.stderr.endswith("Cancelled.\n") and result.stdout == ""
         assert fake_keyring.get_password(KEYRING_SERVICE, "gmi") == SECRET
 
     def test_delete_removes_key(self, runner, fake_keyring):

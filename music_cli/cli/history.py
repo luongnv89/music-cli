@@ -29,6 +29,7 @@ EMPTY_ACTIONS = (
     ("mc radio list", "(browse stations)"),
 )
 LIST_ACTIONS = (("mc history play <number>", "(replay an entry)"),)
+LIST_HINT = "List entries with: mc history list"
 RECORD_KEYS = ("index", "title", "artist", "source", "source_type", "timestamp", "mood", "context")
 
 
@@ -137,20 +138,33 @@ def history_list(limit):
     client = runtime.ensure_daemon()
 
     try:
-        emit_history(client.list_history(limit=limit))
+        entries = client.list_history(limit=limit)
     except ConnectionError as e:
         fail(e)
 
+    if isinstance(entries, dict):
+        fail(entries["error"])
+    emit_history(entries)
+
 
 @history_group.command("play")
-@click.argument("number", type=int)
+@click.argument("number", type=click.IntRange(min=1))
 def history_play(number):
     """Replay an item from playback history by its number."""
-    from .output import fail
+    from .output import fail, usage_error
 
     client = runtime.ensure_daemon()
 
     try:
+        # Fetch only up to NUMBER: a shorter list is the whole history.
+        entries = client.list_history(limit=number)
+        if isinstance(entries, dict):
+            fail(entries["error"])
+        if not entries:
+            fail(EMPTY_MESSAGE, "Start playing with: mc play")
+        if len(entries) < number:
+            usage_error(f"Invalid number. Choose between 1 and {len(entries)}.", LIST_HINT)
+
         response = client.play(PlayRequest(mode="history", index=number))
 
         if "error" in response:

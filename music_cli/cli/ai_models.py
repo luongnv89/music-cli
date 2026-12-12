@@ -45,15 +45,14 @@ def _on_disk(model: ModelInfo) -> str:
 
 
 @contextmanager
-def _quiet_hub_bars(active: bool) -> Iterator[None]:
-    """Silence huggingface_hub's own bars while the elapsed-time line shows.
+def _quiet_hub_bars() -> Iterator[None]:
+    """Silence huggingface_hub's own bars for the length of a download.
 
-    Its per-file bars would write over that line on the same stderr. The
-    previous setting is restored however the download ends.
+    On a terminal they would write over the elapsed-time line on the same
+    stderr; on a pipe, a file or TERM=dumb their carriage-return redraws
+    would fill the captured output. The previous setting is restored
+    however the download ends.
     """
-    if not active:
-        yield
-        return
     try:
         from huggingface_hub.utils import (
             are_progress_bars_disabled,
@@ -102,7 +101,6 @@ def ai_models_download(model_id):
     from .ai_models_view import format_size, size_of
     from .output import echo_err, fail, usage_error
     from .progress import DelayedProgress, format_elapsed
-    from .style import get_caps
 
     config = get_config()
     manager = ModelManager(config)
@@ -130,11 +128,8 @@ def ai_models_download(model_id):
     # huggingface_hub reports no reliable overall progress, so show elapsed time.
     factory = progress_factory or DelayedProgress
     started = time.monotonic()
-    with factory(f"Downloading {model_id}") as bar:
-        # Quiet the hub's bars only where the elapsed line replaces them.
-        shown = get_caps(err=True).is_tty and getattr(bar, "enabled", True)
-        with _quiet_hub_bars(shown):
-            success, message = manager.download_model(model_id)
+    with factory(f"Downloading {model_id}") as bar, _quiet_hub_bars():
+        success, message = manager.download_model(model_id)
     elapsed = getattr(bar, "elapsed", None)
     seconds = elapsed() if callable(elapsed) else time.monotonic() - started
 
@@ -211,15 +206,16 @@ def ai_models_set_default(model_id):
     """
     from ..model_manager import ModelManager
     from .ai_models_view import format_size, size_of
-    from .output import echo_err, fail
+    from .output import echo_err, usage_error
 
     config = get_config()
     manager = ModelManager(config)
     previous = config.get_default_ai_model()
 
+    # set_default_model only refuses a model that fails validation.
     success, message = manager.set_default_model(model_id)
     if not success:
-        fail(message)
+        usage_error(message, "See all models with: mc ai model")
 
     was = f" (was '{previous}')" if previous and previous != model_id else ""
     click.echo(f"{message}{was}")

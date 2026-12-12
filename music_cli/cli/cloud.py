@@ -52,7 +52,11 @@ def _load_keyring():
     try:
         return _secrets.load_keyring()
     except _secrets.KeyringUnavailableError as exc:
-        raise click.ClickException(str(exc)) from exc
+        from .output import fail
+
+        # The error's second line is the install command: show it as the hint.
+        message, _, hint = str(exc).partition("\n")
+        fail(message, hint or None)
 
 
 def _validate_provider(provider: str) -> str:
@@ -157,9 +161,10 @@ def key_delete(provider, yes):
     """Remove the stored API key for PROVIDER from the system keyring."""
     # Asked here rather than by confirmation_option, which prompts on stdout
     # while parsing, before the --format json guard can run (#189).
-    if not yes and not click.confirm("Delete the stored API key?", err=True):
-        raise click.Abort()
     _validate_provider(provider)
+    if not yes and not click.confirm("Delete the stored API key?", err=True):
+        click.echo("Cancelled.", err=True)
+        return
     keyring = _load_keyring()
     try:
         _secrets.delete_api_key(provider, keyring_module=keyring)
