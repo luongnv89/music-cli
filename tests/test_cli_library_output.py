@@ -380,6 +380,48 @@ class TestRadiosEncoding:
         assert cfg.get_radios() == [(CJK[2], "https://pt.example")]
         assert cfg.get_radios_categorized()[0]["name"] == CJK[2]
 
+    def test_legacy_file_converted_before_utf8_appends(self, cfg, monkeypatch) -> None:
+        monkeypatch.setattr(config_module.locale, "getpreferredencoding", lambda *a: "cp1252")
+        cfg.radios_file.write_bytes("# Mix\nCafé FM|https://cafe.example\n".encode("cp1252"))
+        cfg._radios_cache = None
+        cfg.add_radio(CJK[0], "https://jp.example")
+        cfg.add_radio("Señal Radio", "https://es.example")
+        assert cfg.get_radios() == [
+            ("Café FM", "https://cafe.example"),
+            (CJK[0], "https://jp.example"),
+            ("Señal Radio", "https://es.example"),
+        ]
+        assert cfg.remove_radio(2) == (CJK[0], "https://jp.example")
+        assert cfg.radios_file.read_bytes().decode("utf-8") == (
+            "# Mix\nCafé FM|https://cafe.example\nSeñal Radio|https://es.example\n"
+        )
+        assert cfg.get_radios() == [
+            ("Café FM", "https://cafe.example"),
+            ("Señal Radio", "https://es.example"),
+        ]
+
+    def test_legacy_file_converted_before_merge(self, cfg, monkeypatch) -> None:
+        monkeypatch.setattr(config_module.locale, "getpreferredencoding", lambda *a: "cp1252")
+        cfg.radios_file.write_bytes("# Mix\nCafé FM|https://cafe.example\n".encode("cp1252"))
+        cfg._radios_cache = None
+        assert cfg.merge_radios() > 0
+        text = cfg.radios_file.read_bytes().decode("utf-8")
+        assert text.startswith("# Mix\nCafé FM|https://cafe.example\n")
+        assert cfg.get_radios()[0] == ("Café FM", "https://cafe.example")
+
+    def test_legacy_file_still_reads_when_rewrite_fails(self, cfg, monkeypatch) -> None:
+        monkeypatch.setattr(config_module.locale, "getpreferredencoding", lambda *a: "cp1252")
+        legacy = "# Mix\nCafé FM|https://cafe.example\n".encode("cp1252")
+        cfg.radios_file.write_bytes(legacy)
+        cfg._radios_cache = None
+
+        def read_only(self, *args, **kwargs):
+            raise PermissionError("read-only")
+
+        monkeypatch.setattr(Path, "write_text", read_only)
+        assert cfg.get_radios() == [("Café FM", "https://cafe.example")]
+        assert cfg.radios_file.read_bytes() == legacy
+
 
 class TestRadioUpdate:
     OLD = "# Mine\nMy Station|https://mine.example\n"

@@ -469,13 +469,20 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
         """Read radios.txt as UTF-8.
 
         Older versions wrote it in the locale encoding (cp1252 on Windows), so
-        a file that is not valid UTF-8 is decoded with that encoding instead.
+        a file that is not valid UTF-8 is decoded with that encoding instead
+        and rewritten once as UTF-8. Appends are UTF-8, so leaving a legacy
+        file in place would mix two encodings in one file.
         """
         try:
             return self.radios_file.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             legacy = locale.getpreferredencoding(False)
-            return self.radios_file.read_text(encoding=legacy, errors="replace")
+            text = self.radios_file.read_text(encoding=legacy, errors="replace")
+            try:
+                self.radios_file.write_text(text, encoding="utf-8")
+            except OSError as e:
+                logger.warning(f"Could not convert {self.radios_file} to UTF-8: {e}")
+            return text
 
     def _load_config(self) -> None:
         """Load configuration from file."""
@@ -625,6 +632,8 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
 
     def add_radio(self, name: str, url: str) -> None:
         """Add a new radio station to the radios.txt file."""
+        if self.radios_file.exists():
+            self._read_radios_text()  # convert a legacy file before appending UTF-8
         with self.radios_file.open("a", encoding="utf-8") as f:
             f.write(f"{name}|{url}\n")
 
