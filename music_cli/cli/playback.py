@@ -1,6 +1,6 @@
 """Playback transport commands: play, stop, pause, resume, status, next, vol."""
 
-import sys
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -110,15 +110,17 @@ def _require_ffplay() -> None:
     """Exit with install guidance when ffplay is unavailable."""
     if check_ffplay_available():
         return
-    click.echo("Error: ffplay not found. Please install FFmpeg.", err=True)
+    from .output import fail
+
     if is_windows():
-        click.echo("  Windows: choco install ffmpeg", err=True)
-        click.echo("       or: winget install ffmpeg", err=True)
-        click.echo("       or: scoop install ffmpeg", err=True)
+        hint = (
+            "  Windows: choco install ffmpeg\n"
+            "       or: winget install ffmpeg\n"
+            "       or: scoop install ffmpeg"
+        )
     else:
-        click.echo("  macOS: brew install ffmpeg", err=True)
-        click.echo("  Linux: apt install ffmpeg", err=True)
-    sys.exit(1)
+        hint = "  macOS: brew install ffmpeg\n  Linux: apt install ffmpeg"
+    fail("ffplay not found. Please install FFmpeg.", hint)
 
 
 def _warn_deprecated_modes(mode: str | None) -> None:
@@ -152,8 +154,9 @@ def _detect_mode_and_source(options: PlayOptions) -> tuple[str, str | None]:
 def _render_play_response(response: dict, auto: bool) -> None:
     """Print the daemon's play response, exiting on an error payload."""
     if "error" in response:
-        click.echo(f"Error: {response['error']}", err=True)
-        sys.exit(1)
+        from .output import fail
+
+        fail(response["error"])
 
     track = response.get("track", {})
     title = track.get("title", track.get("source", "Unknown"))
@@ -179,34 +182,27 @@ def _run_play(options: PlayOptions) -> None:
 
     client = runtime.ensure_daemon()
 
-    # Show animation for AI generation
-    animation = None
-    if mode == "ai":
-        animation = runtime.ComposingAnimation()
-        animation.start()
-
+    # AI generation is slow: the composing line is erased before any result,
+    # error or interruption reaches the terminal.
+    progress = runtime.ComposingAnimation() if mode == "ai" else nullcontext()
     try:
-        response = client.play(
-            PlayRequest(
-                mode=mode,
-                source=source,
-                mood=options.mood,
-                auto=options.auto,
-                duration=options.duration,
-                index=options.index,
+        with progress:
+            response = client.play(
+                PlayRequest(
+                    mode=mode,
+                    source=source,
+                    mood=options.mood,
+                    auto=options.auto,
+                    duration=options.duration,
+                    index=options.index,
+                )
             )
-        )
-
-        if animation:
-            animation.stop()
-
-        _render_play_response(response, options.auto)
-
     except ConnectionError as e:
-        if animation:
-            animation.stop()
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        from .output import fail
+
+        fail(e)
+
+    _render_play_response(response, options.auto)
 
 
 @main.command()
@@ -291,15 +287,15 @@ def status(quote):
 
     client = runtime.ensure_daemon()
 
+    from .output import fail
+
     try:
         response = client.status()
     except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        fail(e)
 
     if "error" in response:
-        click.echo(f"Error: {response['error']}", err=True)
-        sys.exit(1)
+        fail(response["error"])
 
     emit_status(response, get_random_quote() if quote else None)
 
