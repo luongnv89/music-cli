@@ -1,6 +1,5 @@
 """Configuration and mood commands."""
 
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -156,18 +155,18 @@ def list_moods(mood_name):
     """
     if mood_name is not None:
         # Play mood-based radio directly
+        from .output import fail
+
         client = runtime.ensure_daemon()
         try:
             response = client.play(PlayRequest(mode="radio", mood=mood_name))
             if "error" in response:
-                click.echo(f"Error: {response['error']}", err=True)
-                sys.exit(1)
+                fail(response["error"])
             track = response.get("track", {})
             title = track.get("title", track.get("source", "Unknown"))
             click.echo(f"{icon(chr(0x25B6))} Playing mood '{mood_name}': {title}")
         except ConnectionError as e:
-            click.echo(f"Error: {e}", err=True)
-            sys.exit(1)
+            fail(e)
         return
 
     from ..context.mood import MoodContext

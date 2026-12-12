@@ -9,7 +9,6 @@ advice go to stderr off a terminal, so stdout holds only records.
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -133,31 +132,32 @@ def history_group(ctx):
 @click.option("--limit", "-n", default=20, help="Number of entries to show")
 def history_list(limit):
     """List recent playback history."""
+    from .output import fail
+
     client = runtime.ensure_daemon()
 
     try:
         emit_history(client.list_history(limit=limit))
     except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        fail(e)
 
 
 @history_group.command("play")
 @click.argument("number", type=int)
 def history_play(number):
     """Replay an item from playback history by its number."""
+    from .output import fail
+
     client = runtime.ensure_daemon()
 
     try:
         response = client.play(PlayRequest(mode="history", index=number))
 
         if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-            sys.exit(1)
+            fail(response["error"])
 
         track = response.get("track") or {}
         click.echo(f"{icon(chr(0x25B6))} Replaying: {display_title(track)}")
 
     except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        fail(e)

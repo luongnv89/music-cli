@@ -5,8 +5,6 @@ status, elapsed time on interactive stderr during generation and a
 completion panel for the real result (#195).
 """
 
-import sys
-
 import click
 
 from ..config import get_config
@@ -47,6 +45,7 @@ def ai_group(ctx):
 def ai_list():
     """List all AI-generated tracks."""
     from .ai_view import emit_ai_list
+    from .output import fail
 
     client = runtime.ensure_daemon()
 
@@ -54,8 +53,7 @@ def ai_list():
         emit_ai_list(client.ai_list())
 
     except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        fail(e)
 
 
 @ai_group.command("play")
@@ -104,6 +102,7 @@ def ai_play(prompt, mood, duration, model, lyrics):
       mc ai play -m ace-music-v1-flash -d 30             # Remote ACE Music service
     """
     from .ai_view import LONGER_TIP, emit_completion, generation_progress
+    from .output import fail
 
     client = runtime.ensure_daemon()
 
@@ -112,10 +111,10 @@ def ai_play(prompt, mood, duration, model, lyrics):
         config = get_config()
         if not config.validate_ai_model(model):
             available = ", ".join(config.list_ai_models(enabled_only=True))
-            click.echo(f"Error: Unknown or disabled model '{model}'", err=True)
-            click.echo(f"Available models: {available}", err=True)
-            click.echo("See all models with: mc ai model", err=True)
-            sys.exit(1)
+            fail(
+                f"Unknown or disabled model '{model}'",
+                f"Available models: {available}\nSee all models with: mc ai model",
+            )
 
     try:
         # Elapsed time on interactive stderr; erased before any result or error.
@@ -128,12 +127,10 @@ def ai_play(prompt, mood, duration, model, lyrics):
                 lyrics=lyrics,
             )
     except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        fail(e)
 
     if "error" in response:
-        click.echo(f"Error: {response['error']}", err=True)
-        sys.exit(1)
+        fail(response["error"])
 
     # Suggest a longer duration when the default was used.
     tip = LONGER_TIP if duration == 15 else None
@@ -149,6 +146,7 @@ def ai_replay(index):
     using the original prompt.
     """
     from .ai_view import emit_completion, generation_progress
+    from .output import fail
     from .render import escape_control
 
     client = runtime.ensure_daemon()
@@ -171,14 +169,12 @@ def ai_replay(index):
                 response = client.ai_replay(index, regenerate=True)
 
             if "error" in response:
-                click.echo(f"Error: {response['error']}", err=True)
-                sys.exit(1)
+                fail(response["error"])
 
             emit_completion(response, "Regenerated and playing", index=index, prompt=prompt)
 
         elif "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-            sys.exit(1)
+            fail(response["error"])
 
         else:
             regenerated = response.get("regenerated", False)
@@ -186,8 +182,7 @@ def ai_replay(index):
             emit_completion(response, title, index=index)
 
     except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        fail(e)
 
 
 @ai_group.group("model", cls=AliasedGroup, invoke_without_command=True)
@@ -221,6 +216,7 @@ def ai_models_group(ctx):
 def ai_remove(index):
     """Remove an AI track and its audio file."""
     from .ai_view import ai_record, format_duration, format_played
+    from .output import fail
     from .render import escape_control
 
     client = runtime.ensure_daemon()
@@ -232,13 +228,11 @@ def ai_remove(index):
 
         if not track:
             if not tracks:
-                click.echo("No AI tracks to remove.", err=True)
-            else:
-                click.echo(
-                    f"Invalid track number. Choose between 1 and {len(tracks)}.",
-                    err=True,
-                )
-            sys.exit(1)
+                fail("No AI tracks to remove.", "Generate one with: mc ai play")
+            fail(
+                f"Invalid track number. Choose between 1 and {len(tracks)}.",
+                "List the tracks with: mc ai list",
+            )
 
         record = ai_record(track)
         prompt = str(record["prompt"] or "Unknown")
@@ -256,11 +250,9 @@ def ai_remove(index):
         response = client.ai_remove(index)
 
         if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-            sys.exit(1)
+            fail(response["error"])
 
         click.echo(f"Removed: {escape_control(str(response.get('prompt') or prompt))}")
 
     except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        fail(e)

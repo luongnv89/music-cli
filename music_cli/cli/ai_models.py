@@ -6,12 +6,11 @@ progress, context shown before a prompt, tips and errors go to stderr.
 
 from __future__ import annotations
 
-import sys
 import time
 import warnings
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any
 
 import click
 
@@ -23,18 +22,6 @@ if TYPE_CHECKING:
 
 # Tests replace this to drive the download progress line with a fake clock.
 progress_factory: Callable[[str], AbstractContextManager[Any]] | None = None
-
-
-def _fail(message: str, hint: str | None = None) -> NoReturn:
-    """Report an error on stderr in the CLI's current format and exit 1.
-
-    Unified error rendering belongs to #200; until then this matches the
-    sibling commands' "Error: ..." line, which never wraps on a pipe.
-    """
-    click.echo(f"Error: {message}", err=True)
-    if hint:
-        click.echo(hint, err=True)
-    sys.exit(1)
 
 
 def _tip(command: str, description: str) -> None:
@@ -113,7 +100,7 @@ def ai_models_download(model_id):
     """
     from ..model_manager import ModelManager
     from .ai_models_view import format_size, size_of
-    from .output import echo_err
+    from .output import echo_err, fail
     from .progress import DelayedProgress, format_elapsed
     from .style import get_caps
 
@@ -122,14 +109,14 @@ def ai_models_download(model_id):
 
     is_valid, error = manager.validate_model(model_id)
     if not is_valid:
-        _fail(error)
+        fail(error)
 
     model = manager.get_model(model_id)
     if model is None:
-        _fail(f"Model '{model_id}' not found")
+        fail(f"Model '{model_id}' not found")
 
     if model.is_remote:
-        _fail(f"Model '{model_id}' is remote-managed; no local download is needed")
+        fail(f"Model '{model_id}' is remote-managed; no local download is needed")
 
     if model.is_downloaded:
         click.echo(f"Model '{model_id}' is already downloaded ({_on_disk(model)})")
@@ -152,7 +139,7 @@ def ai_models_download(model_id):
     seconds = elapsed() if callable(elapsed) else time.monotonic() - started
 
     if not success:
-        _fail(message)
+        fail(message)
 
     downloaded = manager.get_model(model_id) or model
     click.echo(f"{message} ({_on_disk(downloaded)}, took {format_elapsed(seconds)})")
@@ -173,7 +160,7 @@ def ai_models_delete(model_id):
       mc ai model delete bark
     """
     from ..model_manager import ModelManager
-    from .output import echo_err
+    from .output import echo_err, fail
     from .render import escape_control
 
     config = get_config()
@@ -182,13 +169,13 @@ def ai_models_delete(model_id):
     model = manager.get_model(model_id)
     if model is None:
         available = ", ".join(m.id for m in manager.list_models())
-        _fail(f"Unknown model '{model_id}'", f"Available models: {available}")
+        fail(f"Unknown model '{model_id}'", f"Available models: {available}")
 
     if model.is_remote:
-        _fail(f"Model '{model_id}' is remote-managed; there is no local cache to delete")
+        fail(f"Model '{model_id}' is remote-managed; there is no local cache to delete")
 
     if not model.is_downloaded:
-        _fail(f"Model '{model_id}' is not downloaded.")
+        fail(f"Model '{model_id}' is not downloaded.")
 
     # What is about to be deleted goes with the prompt, on stderr.
     echo_err(f"Model: {model_id} ({_on_disk(model)})")
@@ -206,7 +193,7 @@ def ai_models_delete(model_id):
 
     success, message, _ = manager.delete_model(model_id)
     if not success:
-        _fail(message)
+        fail(message)
     click.echo(message)
 
 
@@ -224,7 +211,7 @@ def ai_models_set_default(model_id):
     """
     from ..model_manager import ModelManager
     from .ai_models_view import format_size, size_of
-    from .output import echo_err
+    from .output import echo_err, fail
 
     config = get_config()
     manager = ModelManager(config)
@@ -232,7 +219,7 @@ def ai_models_set_default(model_id):
 
     success, message = manager.set_default_model(model_id)
     if not success:
-        _fail(message)
+        fail(message)
 
     was = f" (was '{previous}')" if previous and previous != model_id else ""
     click.echo(f"{message}{was}")
