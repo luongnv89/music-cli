@@ -6,7 +6,7 @@ import sys
 from collections.abc import Iterable, Sequence
 
 import click
-from click.formatting import term_len, wrap_text
+from click.formatting import wrap_text
 
 # Inspirational quotes about music and life
 INSPIRATIONAL_QUOTES = [
@@ -159,26 +159,40 @@ def help_width() -> int:
     return min(resolve_width(sys.stdout, os.environ), HELP_MAX_WIDTH) - 2
 
 
+def _term_len(text: str) -> int:
+    """Printed length of *text*, ignoring ANSI styling (as Click measures it)."""
+    return len(click.unstyle(text))
+
+
+def _formatter_width(formatter: click.HelpFormatter) -> int:
+    """The formatter's line width; Click always sets one, the stubs allow None."""
+    return formatter.width if formatter.width is not None else HELP_MAX_WIDTH - 2
+
+
 class HelpFormatter(click.HelpFormatter):
     """Click's formatter, stacking definition lists that would not fit."""
 
     def write_dl(
         self,
-        rows: Iterable[tuple[str, str]],
+        rows: Iterable[Iterable[str]],
         col_max: int = 30,
         col_spacing: int = 2,
     ) -> None:
         """Write *rows* side by side, or stacked when the terminal is narrow."""
-        rows = list(rows)
-        if not rows:
+        pairs: list[tuple[str, str]] = []
+        for row in rows:
+            term, text = row
+            pairs.append((term, text))
+        if not pairs:
             return
-        first_col = min(max(term_len(term) for term, _ in rows), col_max) + col_spacing
-        if self.width - first_col - 2 >= STACK_BELOW:
-            super().write_dl(rows, col_max, col_spacing)
+        width = _formatter_width(self)
+        first_col = min(max(_term_len(term) for term, _ in pairs), col_max) + col_spacing
+        if width - first_col - 2 >= STACK_BELOW:
+            super().write_dl(pairs, col_max, col_spacing)
             return
         text_indent = self.current_indent + 4
-        text_width = max(self.width - text_indent, 10)
-        for term, text in rows:
+        text_width = max(width - text_indent, 10)
+        for term, text in pairs:
             self.write(f"{'':>{self.current_indent}}{term}\n")
             for line in wrap_text(text, text_width, preserve_paragraphs=True).splitlines():
                 self.write(f"{'':>{text_indent}}{line}\n" if line else "\n")
@@ -228,8 +242,8 @@ class AliasedGroup(click.Group):
     def add_command(self, cmd: click.Command, name: str | None = None) -> None:
         """Register *cmd*, guarding its callback against unsupported JSON."""
         _guard_format(cmd)
-        if cmd.context_class is click.Context:
-            cmd.context_class = HelpContext
+        if getattr(cmd, "context_class", None) is click.Context:
+            setattr(cmd, "context_class", HelpContext)  # noqa: B010
         super().add_command(cmd, name)
 
     def format_help_text(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
@@ -256,7 +270,9 @@ class AliasedGroup(click.Group):
             groups.append(("Other" if self.sections else "Commands", rest))
 
         # Click's limit at full width: a narrow terminal wraps, never cuts more
-        limit = max(formatter.width, HELP_MAX_WIDTH - 2) - 6 - max(len(n) for n in commands)
+        limit = (
+            max(_formatter_width(formatter), HELP_MAX_WIDTH - 2) - 6 - max(len(n) for n in commands)
+        )
         for title, names in groups:
             if names:
                 with formatter.section(title):
