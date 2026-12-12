@@ -5,7 +5,10 @@ Public surface (issue #134, task P1.3):
 - ``mc cloud key set|get|delete|list <provider>`` — keyring-backed secret
   storage (thin facades over :mod:`music_cli.cloud.secrets`)
 - ``mc cloud ping [provider]`` — one trivial request per adapter, reporting
-  reachable/unreachable with latency; key values are never printed
+  reachable/unreachable/no_key with latency; key values are never printed
+
+Ping, smoke and key list render through :mod:`music_cli.cli.cloud_view` and
+support ``--format json`` (#197); key get/set/delete stay text-only.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ import click
 
 from ..cloud import secrets as _secrets
 from .app import main
-from .common import AliasedGroup
+from .common import AliasedGroup, supports_json
 
 logger = logging.getLogger(__name__)
 
@@ -70,10 +73,11 @@ def _build_adapter(provider: str, api_key: str):
 async def _ping_provider(provider: str, api_key: str, timeout: float) -> dict:
     """One trivial chat request against ``provider``; never raises.
 
-    The result dict carries reachability, latency, and a short error string.
-    The API key itself never appears in the payload we hand back (adapter
-    errors quote response bodies, not request headers).
+    Returns a cloud_view.ping_record: status, latency and a short error. The
+    key is masked out of any error text, in case an adapter echoes it back.
     """
+    from .cloud_view import mask_secret, ping_record
+
     model = _PING_MODEL[provider]
     adapter = _build_adapter(provider, api_key)
     start = time.monotonic()
@@ -82,21 +86,15 @@ async def _ping_provider(provider: str, api_key: str, timeout: float) -> dict:
             adapter.chat(model=model, prompt="ping", params={"max_tokens": 1}),
             timeout,
         )
-        return {
-            "provider": provider,
-            "model": model,
-            "ok": True,
-            "latency": time.monotonic() - start,
-            "error": None,
-        }
+        return ping_record(provider, model, "reachable", round(time.monotonic() - start, 3))
     except Exception as exc:
-        return {
-            "provider": provider,
-            "model": model,
-            "ok": False,
-            "latency": time.monotonic() - start,
-            "error": f"{type(exc).__name__}: {exc}",
-        }
+        if isinstance(exc, TimeoutError):  # asyncio's timeout has no message
+            error = f"timed out after {timeout:g}s"
+        else:
+            error = mask_secret(f"{type(exc).__name__}: {exc}", api_key)
+        return ping_record(
+            provider, model, "unreachable", round(time.monotonic() - start, 3), error
+        )
     finally:
         await adapter.aclose()
 
@@ -166,18 +164,16 @@ def key_delete(provider, yes):
     click.echo(f"API key for '{provider}' deleted.")
 
 
+@supports_json
 @key_group.command("list")
 def key_list():
     """List providers with a stored API key (values are never shown)."""
-    stored = _stored_providers()
-    if not stored:
-        click.echo("No cloud API keys stored.")
-        return
-    click.echo("Stored cloud API keys:")
-    for provider in stored:
-        click.echo(f"  - {provider}")
+    from .cloud_view import emit_key_list, key_records
+
+    emit_key_list(key_records(_stored_providers(), SUPPORTED_PROVIDERS))
 
 
+@supports_json
 @cloud_group.command("ping")
 @click.argument("provider", required=False)
 @click.option(
@@ -199,28 +195,19 @@ def cloud_ping(provider, timeout):
     else:
         providers = SUPPORTED_PROVIDERS
 
+    from .cloud_view import emit_ping, ping_record
+
     results = []
     for name in providers:
         api_key = _secrets.get_api_key(name, keyring_module=_load_keyring())
         if api_key is None:
-            results.append(
-                {
-                    "provider": name,
-                    "model": _PING_MODEL[name],
-                    "ok": False,
-                    "latency": 0.0,
-                    "error": f"no API key stored (set one with: mc cloud key set {name})",
-                }
-            )
+            error = f"no API key stored (set one with: mc cloud key set {name})"
+            results.append(ping_record(name, _PING_MODEL[name], "no_key", None, error))
             continue
         results.append(asyncio.run(_ping_provider(name, api_key, timeout)))
 
-    for res in results:
-        if res["ok"]:
-            click.echo(f"{res['provider']}: reachable ({res['model']}, {res['latency']:.2f}s)")
-        else:
-            click.echo(f"{res['provider']}: unreachable ({res['error']})", err=True)
-    if any(not res["ok"] for res in results):
+    emit_ping(results)
+    if any(res["status"] != "reachable" for res in results):
         sys.exit(1)
 
 
