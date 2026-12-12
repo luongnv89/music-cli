@@ -282,7 +282,7 @@ mc daemon start|stop|status # manage daemon
 > because Music 3.0 and Speech 2.8 run as async jobs on the queue endpoint. If your key works for
 > text but not audio, you need a key with audio-model access.
 >
-> Check your key with `mc studio doctor` — it should show `OK: gmi key: stored in the OS keyring`.
+> Check your key with `mc studio doctor` — the `gmi key` check should be `ok` (stored in the OS keyring).
 
 > **Note:** `music-cli` still works as the full command name for all commands.
 
