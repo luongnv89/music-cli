@@ -277,8 +277,6 @@ UNSUPPORTED = [
     ["radio", "list"],
     ["radios", "list"],
     ["radio", "add"],
-    ["ai"],
-    ["ai", "list"],
     ["ai", "model"],
     ["ai", "models", "list"],
     ["cloud", "key", "list"],
