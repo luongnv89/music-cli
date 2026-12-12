@@ -15,6 +15,7 @@ from rich import box
 from rich.style import Style
 
 from music_cli.cli import style
+from music_cli.cli.common import _ICON_FALLBACKS
 from music_cli.cli.style import (
     CATEGORIES,
     GLYPHS,
@@ -254,10 +255,23 @@ class TestGlyphs:
         uni = TerminalCaps(ColorTier.MONO, unicode=True, width=80, is_tty=False)
         asc = TerminalCaps(ColorTier.TRUECOLOR, unicode=False, width=80, is_tty=True)
         assert glyph("play", uni) == "\u25b6"
-        assert glyph("play", asc) == ">"
+        assert glyph("play", asc) == "[playing]"
         for name, (_, ascii_form) in GLYPHS.items():
             assert glyph(name, asc) == ascii_form
             assert ascii_form.isascii()
+
+    def test_status_glyph_ascii_matches_existing_no_color_labels(self) -> None:
+        # The --no-color contract prints word labels; the theme must not regress to punctuation.
+        shared = {
+            name: ascii_form
+            for name, (unicode_form, ascii_form) in GLYPHS.items()
+            if unicode_form in _ICON_FALLBACKS
+        }
+        assert set(shared) == {"play", "pause", "stop", "next", "warning"}
+        for name, ascii_form in shared.items():
+            assert ascii_form == _ICON_FALLBACKS[GLYPHS[name][0]]
+        assert shared["play"] == "[playing]"
+        assert shared["warning"] == "[warning]"
 
     def test_panel_box_follows_glyph_set(self) -> None:
         uni = TerminalCaps(ColorTier.MONO, unicode=True, width=80, is_tty=False)

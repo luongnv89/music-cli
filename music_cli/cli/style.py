@@ -40,6 +40,8 @@ from rich import box
 from rich.console import Console
 from rich.theme import Theme
 
+from music_cli.cli.common import _ICON_FALLBACKS
+
 
 class ColorTier(Enum):
     """How many colours a stream can show; MONO emits no escape sequences."""
@@ -95,15 +97,16 @@ THEME = Theme(
     inherit=False,
 )
 
-# name -> (unicode, ascii)
+# name -> (unicode, ascii). Status glyphs that common.icon() already maps take
+# its word labels, so --no-color output stays readable and unchanged.
 GLYPHS: dict[str, tuple[str, str]] = {
-    "play": ("\u25b6", ">"),
-    "pause": ("\u23f8", "||"),
-    "stop": ("\u23f9", "[]"),
-    "next": ("\u23ed", ">>"),
+    "play": ("\u25b6", _ICON_FALLBACKS["\u25b6"]),
+    "pause": ("\u23f8", _ICON_FALLBACKS["\u23f8"]),
+    "stop": ("\u23f9", _ICON_FALLBACKS["\u23f9"]),
+    "next": ("\u23ed", _ICON_FALLBACKS["\u23ed"]),
     "ok": ("\u2713", "ok"),
     "error": ("\u2717", "x"),
-    "warning": ("\u26a0", "!"),
+    "warning": ("\u26a0", _ICON_FALLBACKS["\u26a0"]),
     "bullet": ("\u2022", "*"),
     "arrow": ("\u2192", "->"),
     "ellipsis": ("\u2026", "..."),
