@@ -244,6 +244,10 @@ class TestRecords:
         }
         assert ai_record(TRACKS[1])["status"] == "missing"
 
+    @pytest.mark.parametrize(("value", "status"), [(False, "missing"), ("false", "ready")])
+    def test_only_a_reported_false_marks_missing(self, value, status) -> None:
+        assert ai_record({"file_exists": value})["status"] == status
+
     def test_record_tolerates_an_older_shape(self) -> None:
         record = ai_record(TRACKS[2])
         assert record["model"] is None and record["duration"] is None
@@ -524,6 +528,22 @@ class TestReplay:
         assert result.exit_code == 1
         assert stdout_after_confirm(result.stdout, "y") == ""
         assert progress.exits == 1 and not progress.bars[0].visible
+
+    def test_existing_file_panel_omits_an_unknown_model(self, runner, client, terminal) -> None:
+        client.ai_replay.return_value = {
+            "status": "playing",
+            "track": {"source": "/music/ai/a.wav", "metadata": {"prompt": "calm", "duration": 15}},
+        }
+        result = runner.invoke(main, ["ai", "replay", "1"])
+        assert result.exit_code == 0, result.output
+        assert "Playing" in result.stdout and "calm" in result.stdout
+        assert "Model" not in result.stdout and "0:15" in result.stdout
+
+    def test_non_string_prompt_does_not_crash(self, runner, client) -> None:
+        client.ai_replay.return_value = {"status": "file_missing", "prompt": ["odd", 1]}
+        result = runner.invoke(main, ["ai", "replay", "1"], input="n\n")
+        assert result.exit_code == 0, result.output
+        assert "['odd', 1]" in result.stderr
 
     def test_replay_error_exits_1(self, runner, client) -> None:
         client.ai_replay.return_value = {"error": "Invalid index. Choose between 1 and 3"}

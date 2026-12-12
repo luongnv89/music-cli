@@ -66,10 +66,10 @@ def _text(value: Any) -> str | None:
 def ai_record(track: Mapping[str, Any]) -> dict[str, Any]:
     """One AI track as a record: the full prompt, its model, duration and state.
 
-    ``status`` is "ready" when the audio file exists and "missing" when it
-    does not; a daemon that does not say is taken to have the file.
+    ``status`` is "ready" unless the daemon reports ``file_exists`` false,
+    then "missing"; a daemon that does not say is taken to have the file.
     """
-    file_exists = bool(track.get("file_exists", True))
+    file_exists = track.get("file_exists", True) is not False
     return {
         "index": track.get("index"),
         "prompt": track.get("prompt"),
@@ -185,13 +185,11 @@ def build_completion(
     pairs: list[tuple[str, Any]] = []
     if record.get("index") is not None:
         pairs.append(("Track", f"#{record['index']}"))
-    pairs.extend(
-        [
-            ("Prompt", record.get("prompt") or "Unknown"),
-            ("Model", record.get("model") or "unknown"),
-            ("Duration", format_duration(record.get("duration"))),
-        ]
-    )
+    pairs.append(("Prompt", record.get("prompt") or "Unknown"))
+    # A plain replay's metadata carries no model; leave the row out then.
+    if record.get("model"):
+        pairs.append(("Model", record["model"]))
+    pairs.append(("Duration", format_duration(record.get("duration"))))
     if record.get("file"):
         pairs.append(("File", record["file"]))
     parts: list[RenderableType] = [Panel(KeyValues(pairs), title, category="playback")]

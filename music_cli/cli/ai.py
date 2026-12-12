@@ -158,7 +158,7 @@ def ai_replay(index):
 
         if response.get("status") == "file_missing":
             # File is missing, offer regeneration
-            prompt = response.get("prompt") or "Unknown"
+            prompt = str(response.get("prompt") or "Unknown")
             click.echo(f"Audio file not found for track #{index}", err=True)
             click.echo(f"Original prompt: {escape_control(prompt)}", err=True)
 
@@ -241,7 +241,7 @@ def ai_remove(index):
             sys.exit(1)
 
         record = ai_record(track)
-        prompt = record["prompt"] or "Unknown"
+        prompt = str(record["prompt"] or "Unknown")
         click.echo(f"Track #{index}: {escape_control(prompt)}", err=True)
         details = (
             f"  {record['model'] or 'unknown'}, {format_duration(record['duration'])}, "
@@ -259,7 +259,7 @@ def ai_remove(index):
             click.echo(f"Error: {response['error']}", err=True)
             sys.exit(1)
 
-        click.echo(f"Removed: {escape_control(response.get('prompt') or prompt)}")
+        click.echo(f"Removed: {escape_control(str(response.get('prompt') or prompt))}")
 
     except ConnectionError as e:
         click.echo(f"Error: {e}", err=True)
