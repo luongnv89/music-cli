@@ -1,4 +1,9 @@
-"""AI-generated music commands."""
+"""AI-generated music commands.
+
+Listing and result rendering live in ai_view.py: full prompts, ready/missing
+status, elapsed time on interactive stderr during generation and a
+completion panel for the real result (#195).
+"""
 
 import sys
 
@@ -7,9 +12,10 @@ import click
 from ..config import get_config
 from . import runtime
 from .app import main
-from .common import AliasedGroup
+from .common import AliasedGroup, supports_json
 
 
+@supports_json
 @main.group("ai", cls=AliasedGroup, invoke_without_command=True)
 @click.pass_context
 def ai_group(ctx):
@@ -36,35 +42,16 @@ def ai_group(ctx):
         ctx.invoke(ai_list)
 
 
+@supports_json
 @ai_group.command("list")
 def ai_list():
     """List all AI-generated tracks."""
+    from .ai_view import emit_ai_list
+
     client = runtime.ensure_daemon()
 
     try:
-        tracks = client.ai_list()
-
-        if not tracks:
-            click.echo("No AI-generated tracks yet.")
-            click.echo("Generate one with: mc ai play")
-            return
-
-        click.echo("AI-generated tracks:\n")
-        for track in tracks:
-            idx = track.get("index", "?")
-            prompt = track.get("prompt", "Unknown")[:40]
-            if len(track.get("prompt", "")) > 40:
-                prompt += "..."
-            duration = track.get("duration", "?")
-            timestamp = track.get("timestamp", "")[:16]
-            exists = track.get("file_exists", True)
-            model = track.get("model", "musicgen-small")
-            status = "" if exists else " [missing]"
-
-            click.echo(f"  {idx:2}. [{timestamp}] {prompt} ({duration}s) [{model}]{status}")
-
-        click.echo(f"\nTotal: {len(tracks)} track(s)")
-        click.echo("Replay with: mc ai replay <number>")
+        emit_ai_list(client.ai_list())
 
     except ConnectionError as e:
         click.echo(f"Error: {e}", err=True)
@@ -116,6 +103,8 @@ def ai_play(prompt, mood, duration, model, lyrics):
       mc ai play -m minimax-music3 --lyrics "[Verse]..."  # Lyrics-conditioned song
       mc ai play -m ace-music-v1-flash -d 30             # Remote ACE Music service
     """
+    from .ai_view import LONGER_TIP, emit_completion, generation_progress
+
     client = runtime.ensure_daemon()
 
     # Validate model if specified
@@ -128,42 +117,27 @@ def ai_play(prompt, mood, duration, model, lyrics):
             click.echo("See all models with: mc ai model", err=True)
             sys.exit(1)
 
-    # Show animation during generation
-    animation = runtime.ComposingAnimation()
-    animation.start()
-
     try:
-        response = client.ai_play(
-            prompt=prompt,
-            duration=duration,
-            mood=mood,
-            model=model,
-            lyrics=lyrics,
-        )
-
-        animation.stop()
-
-        if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-            sys.exit(1)
-
-        track = response.get("track", {})
-        title = track.get("title", "Unknown")
-        used_prompt = response.get("prompt", prompt or "context-aware")
-        model_used = track.get("metadata", {}).get("model", "unknown")
-
-        click.echo(f"Playing: {title}")
-        click.echo(f"Model: {model_used}")
-        click.echo(f"Prompt: {used_prompt[:60]}{'...' if len(used_prompt) > 60 else ''}")
-
-        # Suggest longer duration if using default
-        if duration == 15:
-            click.echo("\nTip: For longer tracks, use -d option (e.g., mc ai play -d 30)")
-
+        # Elapsed time on interactive stderr; erased before any result or error.
+        with generation_progress("Generating AI music"):
+            response = client.ai_play(
+                prompt=prompt,
+                duration=duration,
+                mood=mood,
+                model=model,
+                lyrics=lyrics,
+            )
     except ConnectionError as e:
-        animation.stop()
         click.echo(f"Error: {e}", err=True)
         sys.exit(1)
+
+    if "error" in response:
+        click.echo(f"Error: {response['error']}", err=True)
+        sys.exit(1)
+
+    # Suggest a longer duration when the default was used.
+    tip = LONGER_TIP if duration == 15 else None
+    emit_completion(response, "Generated and playing", prompt=prompt or "context-aware", tip=tip)
 
 
 @ai_group.command("replay")
@@ -174,6 +148,9 @@ def ai_replay(index):
     If the audio file is missing, you'll be offered to regenerate it
     using the original prompt.
     """
+    from .ai_view import emit_completion, generation_progress
+    from .render import escape_control
+
     client = runtime.ensure_daemon()
 
     try:
@@ -181,41 +158,32 @@ def ai_replay(index):
 
         if response.get("status") == "file_missing":
             # File is missing, offer regeneration
-            prompt = response.get("prompt", "Unknown")
+            prompt = response.get("prompt") or "Unknown"
             click.echo(f"Audio file not found for track #{index}", err=True)
-            click.echo(f"Original prompt: {prompt[:60]}...")
+            click.echo(f"Original prompt: {escape_control(prompt)}", err=True)
 
-            if click.confirm("Regenerate with the same prompt?", default=True, err=True):
-                # Show animation during regeneration
-                animation = runtime.ComposingAnimation()
-                animation.start()
-
-                response = client.ai_replay(index, regenerate=True)
-
-                animation.stop()
-
-                if "error" in response:
-                    click.echo(f"Error: {response['error']}", err=True)
-                    sys.exit(1)
-
-                click.echo("Regenerated and playing!")
-            else:
+            if not click.confirm("Regenerate with the same prompt?", default=True, err=True):
                 click.echo("Cancelled.", err=True)
                 return
+
+            # Progress starts only after the prompt has been answered.
+            with generation_progress("Regenerating AI music"):
+                response = client.ai_replay(index, regenerate=True)
+
+            if "error" in response:
+                click.echo(f"Error: {response['error']}", err=True)
+                sys.exit(1)
+
+            emit_completion(response, "Regenerated and playing", index=index, prompt=prompt)
 
         elif "error" in response:
             click.echo(f"Error: {response['error']}", err=True)
             sys.exit(1)
 
         else:
-            track = response.get("track", {})
-            title = track.get("title", "Unknown")
             regenerated = response.get("regenerated", False)
-
-            if regenerated:
-                click.echo(f"Regenerated: {title}")
-            else:
-                click.echo(f"Playing: {title}")
+            title = "Regenerated and playing" if regenerated else "Playing"
+            emit_completion(response, title, index=index)
 
     except ConnectionError as e:
         click.echo(f"Error: {e}", err=True)
@@ -252,6 +220,9 @@ def ai_models_group(ctx):
 @click.argument("index", type=int)
 def ai_remove(index):
     """Remove an AI track and its audio file."""
+    from .ai_view import ai_record, format_duration, format_played
+    from .render import escape_control
+
     client = runtime.ensure_daemon()
 
     try:
@@ -269,8 +240,14 @@ def ai_remove(index):
                 )
             sys.exit(1)
 
-        prompt = track.get("prompt", "Unknown")
-        click.echo(f"Track #{index}: {prompt[:60]}...")
+        record = ai_record(track)
+        prompt = record["prompt"] or "Unknown"
+        click.echo(f"Track #{index}: {escape_control(prompt)}", err=True)
+        details = (
+            f"  {record['model'] or 'unknown'}, {format_duration(record['duration'])}, "
+            f"created {format_played(record['timestamp'])}, {record['status']}"
+        )
+        click.echo(escape_control(details), err=True)
 
         if not click.confirm("Remove this track and its audio file?", default=False, err=True):
             click.echo("Cancelled.", err=True)
@@ -282,7 +259,7 @@ def ai_remove(index):
             click.echo(f"Error: {response['error']}", err=True)
             sys.exit(1)
 
-        click.echo(f"Removed: {response.get('prompt', 'Unknown')[:50]}...")
+        click.echo(f"Removed: {escape_control(response.get('prompt') or prompt)}")
 
     except ConnectionError as e:
         click.echo(f"Error: {e}", err=True)

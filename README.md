@@ -419,7 +419,7 @@ Sizes are the expected download sizes from the model registry (`music_cli/source
 | Command | Description |
 |---------|-------------|
 | `mc ai model` | List all available AI models |
-| `mc ai list` | Show all AI-generated tracks with prompts |
+| `mc ai list` | Show all AI-generated tracks: full prompt, model, duration, creation time and ready/missing status |
 | `mc ai play` | Generate music from current context |
 | `mc ai play -m <model>` | Generate with specific model |
 | `mc ai play -p "prompt"` | Generate with custom prompt |
