@@ -135,7 +135,7 @@ def _guard_format(cmd: click.Command) -> None:
             _reject_unsupported_json(ctx)
         return callback(*args, **kwargs)
 
-    guarded._format_guarded = True  # type: ignore[attr-defined]
+    setattr(guarded, "_format_guarded", True)  # noqa: B010
     cmd.callback = guarded
 
 

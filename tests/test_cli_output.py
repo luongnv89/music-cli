@@ -295,6 +295,7 @@ UNSUPPORTED = [
     ["cloud", "key", "list"],
     ["cloud", "key", "get", "openai"],
     ["cloud", "key", "set", "openai"],
+    ["cloud", "key", "delete", "openai"],
     ["studio", "doctor"],
     ["daemon", "status"],
     ["update-radios"],
@@ -309,6 +310,7 @@ class TestUnsupportedJson:
         assert result.stdout == ""
         assert "does not support --format json; use --format text." in result.stderr
         assert "API key" not in result.stderr  # no prompt was shown
+        assert "Aborted" not in result.stderr
 
     def test_rejected_play_never_starts_playback(self, runner, monkeypatch) -> None:
         def boom(*args, **kwargs):
@@ -367,6 +369,27 @@ class TestPromptsOnStderr:
             assert prompt in result.stderr
             assert prompt not in result.stdout
         assert "Cancelled." in result.stdout
+
+    @pytest.mark.parametrize(
+        "answer, args, exit_code, deleted",
+        [("y\n", [], 0, True), ("n\n", [], 1, False), ("", ["--yes"], 0, True)],
+        ids=["yes", "no", "flag"],
+    )
+    def test_key_delete_confirms_on_stderr(
+        self, runner, monkeypatch, answer, args, exit_code, deleted
+    ) -> None:
+        from music_cli.cli import cloud as cloud_mod
+
+        calls = []
+        monkeypatch.setattr(cloud_mod, "_load_keyring", lambda: None)
+        monkeypatch.setattr(
+            cloud_mod._secrets, "delete_api_key", lambda p, keyring_module: calls.append(p)
+        )
+        result = runner.invoke(main, ["cloud", "key", "delete", "gmi", *args], input=answer)
+        assert result.exit_code == exit_code, result.output
+        assert "Delete the stored API key?" not in result.stdout
+        assert ("Delete the stored API key?" in result.stderr) is not bool(args)
+        assert calls == (["gmi"] if deleted else [])
 
     def test_api_key_prompt_on_stderr(self, runner, monkeypatch) -> None:
         from music_cli.cli import cloud as cloud_mod
