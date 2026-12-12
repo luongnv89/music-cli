@@ -19,9 +19,7 @@ piped records. Diagnostics and prompts belong on stderr (``echo_err``,
 
 from __future__ import annotations
 
-import codecs
 import json
-import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -40,20 +38,14 @@ def is_json() -> bool:
     return get_output_format() == "json"
 
 
-def _utf_stream(stream: Any) -> bool:
-    try:
-        return codecs.lookup(getattr(stream, "encoding", None) or "").name.startswith("utf")
-    except LookupError:
-        return False
-
-
 def to_json(data: Any) -> str:
-    """Serialize *data* as strict JSON; NaN and infinity raise ValueError.
+    """Serialize *data* as strict, ASCII-only JSON; NaN and infinity raise ValueError.
 
-    Non-ASCII text stays readable on UTF streams and is escaped elsewhere.
-    Values JSON has no type for (paths, datetimes) become strings.
+    Every non-ASCII character is \\u-escaped, so C1 controls such as the
+    single-byte CSI can never reach the terminal and any stdout encoding
+    works. Values JSON has no type for (paths, datetimes) become strings.
     """
-    return json.dumps(data, ensure_ascii=not _utf_stream(sys.stdout), allow_nan=False, default=str)
+    return json.dumps(data, ensure_ascii=True, allow_nan=False, default=str)
 
 
 def emit_json(data: Any) -> None:

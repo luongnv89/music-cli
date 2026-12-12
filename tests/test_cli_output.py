@@ -218,11 +218,15 @@ class TestEscapeSuppression:
         with pytest.raises(ValueError):
             to_json({"volume": float("nan")})
 
-    def test_unicode_escaped_on_a_non_utf_stream(self, monkeypatch) -> None:
-        stream = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
-        monkeypatch.setattr("sys.stdout", stream)
-        assert to_json(TITLE) == json.dumps(TITLE, ensure_ascii=True)
-        assert TITLE not in to_json(TITLE)
+    @pytest.mark.parametrize("char", [chr(0x9B), chr(0x7F), chr(0x202E), chr(0x2028)])
+    def test_c1_and_format_controls_never_raw(self, char) -> None:
+        value = f"A{char}31mB"
+        text = to_json({"t": value})
+        assert text.isascii()
+        assert json.loads(text) == {"t": value}
+
+    def test_unicode_round_trips(self) -> None:
+        assert json.loads(to_json(STATUS)) == STATUS
 
 
 class TestTerminalRendering:
