@@ -82,7 +82,7 @@ pip install 'coder-music-cli[gmi]'
 | `mc pause` | Pause playback |
 | `mc resume` | Resume playback |
 | `mc next` | Skip to next track (auto-play mode) |
-| `mc status` | Show current status + inspirational quote |
+| `mc status` | Show the player dashboard (same as bare `mc`); `--quote` adds a music quote |
 | `mc vol` | Show current volume |
 | `mc vol <0-100>` | Set volume |
 

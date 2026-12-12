@@ -6,14 +6,13 @@ from pathlib import Path
 
 import click
 
-from .. import __github_url__, __version__
 from ..client import PlayRequest
 from ..config import get_config
 from ..platform import is_windows
 from ..player.ffplay import check_ffplay_available
 from . import runtime
 from .app import main
-from .common import get_random_quote, icon
+from .common import get_random_quote, icon, supports_json
 
 
 def _detect_play_mode(source_arg):
@@ -303,57 +302,26 @@ def resume():
         sys.exit(1)
 
 
+@supports_json
 @main.command()
-def status():
-    """Show current playback status."""
+@click.option("--quote", is_flag=True, help="Add a random music quote.")
+def status(quote):
+    """Show what is playing: state, track, volume, mood and context."""
+    from .dashboard import emit_status  # keeps rich off the import path of other commands
+
     client = runtime.ensure_daemon()
 
     try:
         response = client.status()
-
-        if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-            sys.exit(1)
-
-        state = response.get("state", "unknown")
-        state_icons = {
-            "playing": icon("\u25b6"),
-            "paused": icon("\u23f8"),
-            "stopped": icon("\u23f9"),
-            "loading": icon("\u23f3"),
-            "error": icon("\u274c"),
-        }
-
-        click.echo(f"Status: {state_icons.get(state, '?')} {state}")
-
-        track = response.get("track")
-        if track:
-            title = track.get("title", track.get("source", "Unknown"))
-            source_type = track.get("source_type", "unknown")
-            click.echo(f"Track: {title} [{source_type}]")
-
-        volume = response.get("volume", 80)
-        click.echo(f"Volume: {volume}%")
-
-        if response.get("auto_play"):
-            click.echo("Auto-play: enabled")
-
-        mood = response.get("mood")
-        if mood:
-            click.echo(f"Mood: {mood}")
-
-        context = response.get("context", {})
-        time_period = context.get("time_period", "")
-        if time_period:
-            click.echo(f"Context: {time_period} / {context.get('day_type', '')}")
-
-        click.echo(f"\n{get_random_quote()}")
-        click.echo(f"\nVersion: {__version__}")
-        click.echo(f"GitHub: {__github_url__}")
-
     except ConnectionError as e:
         click.echo(f"Error: {e}", err=True)
         sys.exit(1)
+
+    if "error" in response:
+        click.echo(f"Error: {response['error']}", err=True)
+        sys.exit(1)
+
+    emit_status(response, get_random_quote() if quote else None)
 
 
 @main.command("next")
