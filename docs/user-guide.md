@@ -511,4 +511,5 @@ verify real inference.
 - **Aliases**: `alias mplay='mc play'`
 - **Focus**: `mc play -M focus` is the fastest way into a coding session
 - **History grep**: `grep focus ~/.config/music-cli/history.jsonl`
-- **Suppress color/symbols**: `mc --no-color status` or set `NO_COLOR=1` (`music_cli/cli/app.py:52-60`); both also swap emoji symbols for plain text fallbacks (`music_cli/cli/common.py:30-66`)
+- **Suppress color/symbols**: `mc --no-color status` or set `NO_COLOR=1` (`music_cli/cli/app.py`); both also swap emoji symbols for plain text fallbacks (`music_cli/cli/common.py`)
+- **Output format**: `mc --format text|json <command>` (default `text`). Commands not yet migrated to structured output reject `--format json` with a usage error (exit 2) and print nothing on stdout. Prompts and diagnostics go to stderr, so stdout stays clean for pipes

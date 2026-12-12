@@ -43,7 +43,7 @@ music-cli/
 │   ├── __init__.py            # Package version (`__version__`)
 │   ├── __main__.py            # Module entry point
 │   ├── cli/                   # Click CLI package (one module per command group)
-│   │   ├── app.py             # Click group + global flags (--no-color)
+│   │   ├── app.py             # Click group + global flags (--no-color, --format)
 │   │   ├── playback.py        # play/pause/resume/stop/next/vol/status
 │   │   ├── radio.py           # radio subcommands
 │   │   ├── youtube.py         # yt replay-history subcommands
