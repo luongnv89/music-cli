@@ -47,7 +47,7 @@ FRAMELESS_BELOW = 30
 METER_MAX_BAR = 40
 _METER_MIN_BAR = 5
 _COLUMN_GAP = 2  # Table padding (0, 1) without edge padding
-_WRAP_MIN = 10  # narrowest a wrapping table column may become
+_WRAP_MIN = 10  # per-column cells a wrapping table must have room for
 
 type Cell = str | int | float | Text | None
 
@@ -310,7 +310,6 @@ class DataTable:
                 literal(column.header),
                 justify=column.justify,
                 overflow="fold",
-                min_width=min(self._natural[i], _WRAP_MIN),
             )
         for row in self.rows:
             table.add_row(*(row[i] for i in visible))

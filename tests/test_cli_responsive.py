@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import re
 import sys
+from collections import Counter
 
 import pytest
 from rich.cells import cell_len
@@ -301,6 +302,103 @@ class TestMeter:
 # AC2 - hidden-field disclosure at 60+, stacking below 60, frameless below 30
 # ---------------------------------------------------------------------------
 
+# Priority-0 tables that only fit by wrapping, with 0 or 1 cells of slack over
+# the wrap budget (each column min(natural, 10) wide, plus the gaps). Rich once
+# cropped characters from such tables; every character must survive.
+WRAP_SLACK_CASES = {
+    "ascii-slack0": (
+        70,
+        [
+            [
+                "iiaehdjnbkbdbpkjndlfdpnegackdefeijgmmpko",
+                "hnf",
+                "bnofipecmeci",
+                "nkeenepgpkcpnmpnnighbenmopbkjgipkdjbkbdl",
+                "odgfnkdc",
+                "fng",
+            ],
+            [
+                "lhoailln",
+                "jdpgndbjhdhohcddnijihomoflcmkggeihfhhblk",
+                "applcdcomonakichocmb",
+                "icj",
+                "omehbbpopfnl",
+                "gildegfjofpe",
+            ],
+            [
+                "cmnmpeljpoeo",
+                "kmfkopnj",
+                "eaipcmeoniod",
+                "chekcpaclagdecbamlhggjjdlladnljoeilickbh",
+                "edbokieocdmn",
+                "lcgfigcf",
+            ],
+        ],
+    ),
+    "ascii-slack1": (
+        67,
+        [
+            [
+                "ogklpanhmbmb",
+                "cbigcklikbikijacahdp",
+                "minpepfajehkkolcgmfh",
+                "cbpkfndcicgdnpofheno",
+                "djjiil",
+                "igohfhhejgkc",
+            ]
+        ],
+    ),
+    "cjk-slack0": (
+        70,
+        [
+            [
+                "オオ京音楽東",
+                "東東東ジ楽京楽ジラ東ラ京東東京オ楽オ京東",
+                "オ楽京ジオラ楽楽音東東音",
+                "京東ララ京東京ラ東オ音音",
+                "楽東楽ラジ音",
+                "京オラ東京東楽ジオジ東ジ",
+            ],
+            [
+                "楽ジ音",
+                "音オ東音京ジ",
+                "ジラ音ラジ東ラ音オラジジ",
+                "楽楽楽",
+                "音京ジ音ジ京東ジ京ジ東楽",
+                "ジオラ",
+            ],
+        ],
+    ),
+    "cjk-slack1": (
+        81,
+        [
+            [
+                "京楽b楽東音a東ジオ東b京オb音bbオb",
+                "bb楽オaオラbaラ",
+                "オ東楽東",
+                "楽楽オ東京京東楽",
+                "aオ音a音楽",
+                "京a音ラ楽ラ東ラオ音ラオ楽オbオ楽オ楽音",
+                "ジa楽楽京京ラジラジ東京オラa京楽ラ東京",
+            ],
+            [
+                "東bジb楽音東京b楽",
+                "オオ",
+                "a東ジ京",
+                "京aオba楽京a京ラ",
+                "ジラbオ楽bオabジ",
+                "a京東音オ東ba",
+                "京ジbオオジ",
+            ],
+        ],
+    ),
+}
+
+
+def visible_chars(value: str) -> Counter[str]:
+    """Every rendered character except whitespace and frame glyphs, with counts."""
+    return Counter(ch for ch in value if not ch.isspace() and ch not in BOX)
+
 
 class TestDataTable:
     def test_wide_table_shows_every_column(self) -> None:
@@ -329,6 +427,31 @@ class TestDataTable:
         out = lines(DataTable(cols, rows), 60)
         assert flat(out).count("x") == 80
         assert "playing" in flat(out)
+
+    @pytest.mark.parametrize("width, rows", WRAP_SLACK_CASES.values(), ids=WRAP_SLACK_CASES)
+    def test_wrapped_table_keeps_every_character(self, width: int, rows) -> None:
+        cols = [Column(f"H{i}") for i in range(len(rows[0]))]
+        table = DataTable(cols, rows)
+        natural = [
+            max(display_width(col.header), *(display_width(row[i]) for row in rows))
+            for i, col in enumerate(cols)
+        ]
+        budget = sum(min(n, 10) for n in natural) + 2 * (len(cols) - 1)
+        assert table.layout(width, width) == ("table", list(range(len(cols))))
+        assert width - budget in (0, 1)
+        out = lines(table, width)
+        expected = "".join(col.header for col in cols) + "".join("".join(row) for row in rows)
+        assert visible_chars("".join(out)) == visible_chars(expected)
+        assert all(cell_len(line) <= width for line in out)
+
+    def test_wrapped_table_in_a_panel_keeps_every_character(self) -> None:
+        cols = [Column(f"Head{i}") for i in range(5)]
+        rows = [["abcdefghijklmnopqrstuvwxyz0123456789ABCD"[i:] + str(i) * 5 for i in range(5)]] * 2
+        assert DataTable(cols, rows).layout(62, 58) == ("table", list(range(5)))
+        out = lines(Panel(DataTable(cols, rows), "Stations"), 62)
+        expected = "Stations" + "".join(c.header for c in cols) + "".join("".join(r) for r in rows)
+        assert visible_chars("".join(out)) == visible_chars(expected)
+        assert all(cell_len(line) <= 62 for line in out)
 
     def test_all_optional_columns_never_hide_the_last_one(self) -> None:
         cols = [Column("Name", priority=1), Column("URL", priority=2)]
