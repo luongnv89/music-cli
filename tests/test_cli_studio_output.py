@@ -198,6 +198,7 @@ class TestTrace:
         for record in records:
             assert record["ts"] in text
             assert record["payload_hash"] in text
+        assert "1,200.5 ms" in text
         assert "3 events" in text
         assert "mc --format json studio trace neon-rain" in text
 

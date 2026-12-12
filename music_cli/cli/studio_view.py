@@ -139,7 +139,7 @@ def build_doctor(records: Sequence[Mapping[str, Any]], caps: TerminalCaps) -> Re
 
 def _latency(value: Any) -> str:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return f"{value:g} ms"
+        return f"{value:,.1f} ms"
     return str(_dash(value))
 
 
