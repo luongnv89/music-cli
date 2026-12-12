@@ -392,7 +392,7 @@ class TestRadiosEncoding:
             ("Señal Radio", "https://es.example"),
         ]
         assert cfg.remove_radio(2) == (CJK[0], "https://jp.example")
-        assert cfg.radios_file.read_bytes().decode("utf-8") == (
+        assert cfg.radios_file.read_text(encoding="utf-8") == (
             "# Mix\nCafé FM|https://cafe.example\nSeñal Radio|https://es.example\n"
         )
         assert cfg.get_radios() == [
@@ -405,7 +405,7 @@ class TestRadiosEncoding:
         cfg.radios_file.write_bytes("# Mix\nCafé FM|https://cafe.example\n".encode("cp1252"))
         cfg._radios_cache = None
         assert cfg.merge_radios() > 0
-        text = cfg.radios_file.read_bytes().decode("utf-8")
+        text = cfg.radios_file.read_text(encoding="utf-8")
         assert text.startswith("# Mix\nCafé FM|https://cafe.example\n")
         assert cfg.get_radios()[0] == ("Café FM", "https://cafe.example")
 
