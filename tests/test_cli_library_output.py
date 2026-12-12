@@ -430,7 +430,9 @@ class TestRadiosEncoding:
         cfg._radios_cache = None
         assert cfg.get_radios_categorized()[0]["name"] == "Café FM"
         assert cfg.get_radios() == [("Café FM", "https://cafe.example")]
-        assert cfg.radios_file.read_bytes() == "# Mix\nCafé FM|https://cafe.example\n".encode()
+        assert (
+            cfg.radios_file.read_text(encoding="utf-8") == "# Mix\nCafé FM|https://cafe.example\n"
+        )
 
     @pytest.mark.parametrize("locale_encoding", ["utf-8", "no-such-codec"])
     def test_undecodable_file_is_read_but_not_rewritten(
