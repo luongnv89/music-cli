@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import locale
 import logging
 import os
 import tomllib
@@ -409,7 +410,7 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
         self.youtube_cache_file = self.config_dir / "youtube_cache.json"
         self.ai_tracks_file = self.config_dir / "ai_tracks.json"
         self._config: dict[str, Any] = {}
-        self._radios_cache: tuple[int, list[tuple[str, str]]] | None = None
+        self._radios_cache: tuple[tuple[int, int], list[tuple[str, str]]] | None = None
         self._ensure_config_dir()
         self._load_config()
 
@@ -462,7 +463,37 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
 
     def _write_default_radios(self) -> None:
         """Write default radio stations file."""
-        self.radios_file.write_text(self.DEFAULT_RADIOS)
+        self.radios_file.write_text(self.DEFAULT_RADIOS, encoding="utf-8")
+        self._radios_cache = None
+
+    def _read_radios_text(self) -> str:
+        """Read radios.txt as UTF-8.
+
+        Older versions wrote it in the locale encoding (cp1252 on Windows), so
+        a file that is not valid UTF-8 is decoded with that encoding instead
+        and rewritten once as UTF-8. Appends are UTF-8, so leaving a legacy
+        file in place would mix two encodings in one file.
+
+        A file that is not valid in the locale encoding either is read with
+        U+FFFD for the bad bytes and left as it is: rewriting it would make
+        the replacements permanent.
+        """
+        try:
+            return self.radios_file.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            pass
+        try:
+            # Not getpreferredencoding(): in Python's UTF-8 mode that answers
+            # "utf-8" whatever encoding the locale, and so the old file, uses.
+            text = self.radios_file.read_text(encoding=locale.getencoding())
+        except (UnicodeDecodeError, LookupError):
+            return self.radios_file.read_text(encoding="utf-8", errors="replace")
+        try:
+            self.radios_file.write_text(text, encoding="utf-8")
+        except OSError as e:
+            logger.warning(f"Could not convert {self.radios_file} to UTF-8: {e}")
+        self._radios_cache = None
+        return text
 
     def _load_config(self) -> None:
         """Load configuration from file."""
@@ -506,23 +537,25 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
         """Load radio stations from radios.txt.
 
         Returns list of (name, url) tuples. The parsed list is cached
-        against the file's mtime (#83, F-PERF-004): repeated lookups
-        within one play cost one ``stat`` instead of re-reading and
-        re-parsing the file, while edits to radios.txt are picked up
-        on the next call.
+        against the file's mtime and size (#83, F-PERF-004): repeated
+        lookups within one play cost one ``stat`` instead of re-reading
+        and re-parsing the file, while edits to radios.txt are picked up
+        on the next call. Windows can give two quick writes the same
+        mtime, so every write made here also drops the cache (#216).
         """
         try:
-            mtime_ns = self.radios_file.stat().st_mtime_ns
+            stat = self.radios_file.stat()
         except OSError:
             self._radios_cache = None
             return []
 
+        key = (stat.st_mtime_ns, stat.st_size)
         cached = self._radios_cache
-        if cached is not None and cached[0] == mtime_ns:
+        if cached is not None and cached[0] == key:
             return list(cached[1])
 
         radios: list[tuple[str, str]] = []
-        for line in self.radios_file.read_text().splitlines():
+        for line in self._read_radios_text().splitlines():
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
@@ -531,7 +564,7 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
                 radios.append((name.strip(), url.strip()))
             else:
                 radios.append((line, line))
-        self._radios_cache = (mtime_ns, radios)
+        self._radios_cache = (key, radios)
         return list(radios)
 
     def get_radios_categorized(self) -> list[dict]:
@@ -547,7 +580,7 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
         current_category = "Other"
         station_index = 0
 
-        for line in self.radios_file.read_text().splitlines():
+        for line in self._read_radios_text().splitlines():
             line = line.strip()
             if not line:
                 continue
@@ -612,8 +645,11 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
 
     def add_radio(self, name: str, url: str) -> None:
         """Add a new radio station to the radios.txt file."""
-        with self.radios_file.open("a") as f:
+        if self.radios_file.exists():
+            self._read_radios_text()  # convert a legacy file before appending UTF-8
+        with self.radios_file.open("a", encoding="utf-8") as f:
             f.write(f"{name}|{url}\n")
+        self._radios_cache = None
 
     def remove_radio(self, index: int) -> tuple[str, str] | None:
         """Remove a radio station by its 1-based index.
@@ -623,7 +659,7 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
         if not self.radios_file.exists():
             return None
 
-        lines = self.radios_file.read_text().splitlines()
+        lines = self._read_radios_text().splitlines()
         radios = self.get_radios()
 
         if not (1 <= index <= len(radios)):
@@ -642,7 +678,10 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
                     continue  # Skip this line (remove it)
             new_lines.append(line)
 
-        self.radios_file.write_text("\n".join(new_lines) + "\n" if new_lines else "")
+        self.radios_file.write_text(
+            "\n".join(new_lines) + "\n" if new_lines else "", encoding="utf-8"
+        )
+        self._radios_cache = None
         return removed
 
     def get_mood_radio(self, mood: str) -> str | None:
@@ -694,7 +733,7 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
         urls: set[str] = set()
         if not self.radios_file.exists():
             return urls
-        for line in self.radios_file.read_text().splitlines():
+        for line in self._read_radios_text().splitlines():
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
@@ -734,13 +773,14 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
             return 0
 
         # Append new stations to existing file
-        with self.radios_file.open("a") as f:
+        with self.radios_file.open("a", encoding="utf-8") as f:
             f.write("\n# ========== NEW STATIONS (added in update) ==========\n\n")
             for name, url in new_stations:
                 if name != url:
                     f.write(f"{name}|{url}\n")
                 else:
                     f.write(f"{url}\n")
+        self._radios_cache = None
 
         return len(new_stations)
 
