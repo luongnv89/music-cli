@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 import time
+import warnings
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -76,7 +77,9 @@ def _quiet_hub_bars(active: bool) -> Iterator[None]:
         yield
         return
     was_disabled = are_progress_bars_disabled()
-    disable_progress_bars()
+    with warnings.catch_warnings():  # HF_HUB_DISABLE_PROGRESS_BARS=0 makes it warn
+        warnings.simplefilter("ignore")
+        disable_progress_bars()
     try:
         yield
     finally:
@@ -140,8 +143,11 @@ def ai_models_download(model_id):
     # huggingface_hub reports no reliable overall progress, so show elapsed time.
     factory = progress_factory or DelayedProgress
     started = time.monotonic()
-    with _quiet_hub_bars(get_caps(err=True).is_tty), factory(f"Downloading {model_id}") as bar:
-        success, message = manager.download_model(model_id)
+    with factory(f"Downloading {model_id}") as bar:
+        # Quiet the hub's bars only where the elapsed line replaces them.
+        shown = get_caps(err=True).is_tty and getattr(bar, "enabled", True)
+        with _quiet_hub_bars(shown):
+            success, message = manager.download_model(model_id)
     elapsed = getattr(bar, "elapsed", None)
     seconds = elapsed() if callable(elapsed) else time.monotonic() - started
 

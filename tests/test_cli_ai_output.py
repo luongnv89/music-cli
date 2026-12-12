@@ -971,6 +971,15 @@ class TestModelDownload:
         assert result.exit_code == 0, result.output
         assert hub_bars["calls"] == ["off"] and hub_bars["disabled"] is True
 
+    def test_hub_bars_untouched_on_a_dumb_terminal(
+        self, runner, manager, terminal, download_progress, hub_bars, monkeypatch
+    ) -> None:
+        monkeypatch.setenv("TERM", "dumb")  # no elapsed line, so keep the hub's bars
+        manager.download_model.return_value = (True, "Successfully downloaded 'musicgen-melody'")
+        result = runner.invoke(main, ["ai", "model", "download", "musicgen-melody"])
+        assert result.exit_code == 0, result.output
+        assert hub_bars["calls"] == []
+
     def test_hub_bars_untouched_off_a_terminal(
         self, runner, manager, download_progress, hub_bars
     ) -> None:
