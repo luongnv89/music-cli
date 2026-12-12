@@ -289,6 +289,8 @@ class DataTable:
             return "stacked", visible
         optional = [i for i in visible if self.columns[i].priority > 0]
         for i in sorted(optional, key=lambda i: (-self.columns[i].priority, -i)):
+            if len(visible) == 1:
+                break  # always keep one column; it wraps or stacks instead
             visible.remove(i)
             if self._fits(visible, width):
                 return "table", visible

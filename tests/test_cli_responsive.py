@@ -330,6 +330,14 @@ class TestDataTable:
         assert flat(out).count("x") == 80
         assert "playing" in flat(out)
 
+    def test_all_optional_columns_never_hide_the_last_one(self) -> None:
+        cols = [Column("Name", priority=1), Column("URL", priority=2)]
+        table = DataTable(cols, [("x" * 70, LONG_URL)])
+        assert table.layout(80, 60) == ("table", [0])
+        out = lines(table, 60)
+        assert flat(out).count("x") == 70
+        assert out[-1] == "Hidden at this width: URL"
+
     def test_wide_terminal_stacks_when_essentials_cannot_fit(self) -> None:
         cols = [Column(f"Field{i}") for i in range(8)]
         assert DataTable(cols, [["value"] * 8]).layout(80, 60)[0] == "stacked"
