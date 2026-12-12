@@ -17,6 +17,9 @@ import asyncio
 import logging
 import sys
 import time
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from typing import Any
 
 import click
 
@@ -39,6 +42,9 @@ _PING_MODEL = {
     "gmi": "MiniMax-H3",
     "openrouter": "minimax/minimax-m3",
 }
+
+# Tests replace this to drive the progress line with a fake clock and console.
+progress_factory: Callable[[str], AbstractContextManager[Any]] | None = None
 
 
 def _load_keyring():
@@ -135,14 +141,12 @@ def key_set(provider):
 @click.argument("provider")
 def key_get(provider):
     """Print the stored API key for PROVIDER (use sparingly — it is a secret)."""
+    from .output import fail
+
     _validate_provider(provider)
     value = _secrets.get_api_key(provider, keyring_module=_load_keyring())
     if value is None:
-        click.echo(
-            f"No API key stored for '{provider}'. Set one with: mc cloud key set {provider}",
-            err=True,
-        )
-        sys.exit(1)
+        fail(f"No API key stored for '{provider}'.", f"Set one with: mc cloud key set {provider}")
     click.echo(value)
 
 
@@ -160,8 +164,12 @@ def key_delete(provider, yes):
     try:
         _secrets.delete_api_key(provider, keyring_module=keyring)
     except Exception as exc:
-        click.echo(f"No stored API key found for '{provider}': {exc}", err=True)
-        sys.exit(1)
+        from .output import fail
+
+        fail(
+            f"No stored API key found for '{provider}': {exc}",
+            "See which providers have a key with: mc cloud key list",
+        )
     click.echo(f"API key for '{provider}' deleted.")
 
 
@@ -197,15 +205,20 @@ def cloud_ping(provider, timeout):
         providers = SUPPORTED_PROVIDERS
 
     from .cloud_view import emit_ping, ping_record
+    from .progress import DelayedProgress
 
+    # Keys are read before the progress line starts, so a keyring prompt or
+    # error never lands underneath it.
+    keys = {name: _secrets.get_api_key(name, keyring_module=_load_keyring()) for name in providers}
     results = []
-    for name in providers:
-        api_key = _secrets.get_api_key(name, keyring_module=_load_keyring())
-        if api_key is None:
-            error = f"no API key stored (set one with: mc cloud key set {name})"
-            results.append(ping_record(name, _PING_MODEL[name], "no_key", None, error))
-            continue
-        results.append(asyncio.run(_ping_provider(name, api_key, timeout)))
+    with (progress_factory or DelayedProgress)("Pinging cloud providers"):
+        for name in providers:
+            api_key = keys[name]
+            if api_key is None:
+                error = f"no API key stored (set one with: mc cloud key set {name})"
+                results.append(ping_record(name, _PING_MODEL[name], "no_key", None, error))
+                continue
+            results.append(asyncio.run(_ping_provider(name, api_key, timeout)))
 
     emit_ping(results)
     if any(res["status"] != "reachable" for res in results):
