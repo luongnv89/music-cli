@@ -1,30 +1,98 @@
 """Configuration and mood commands."""
 
 import sys
+from pathlib import Path
+from typing import Any
 
 import click
 
 from ..client import PlayRequest
 from ..config import get_config
+from ..platform import get_path_provider, is_windows
 from . import runtime
 from .app import main
-from .common import icon
+from .common import icon, supports_json
+
+# (JSON key, label) per group, in display order.
+CONFIG_GROUPS: dict[str, tuple[str, list[tuple[str, str]]]] = {
+    "configuration": (
+        "Configuration",
+        [("config_dir", "Directory"), ("config_file", "Config"), ("radios_file", "Radios")],
+    ),
+    "library": (
+        "Library",
+        [
+            ("music_dir", "Local music"),
+            ("history_file", "History"),
+            ("ai_tracks_file", "AI tracks"),
+            ("ai_music_dir", "AI music"),
+            ("youtube_cache_dir", "YouTube cache"),
+            ("youtube_cache_file", "YouTube index"),
+        ],
+    ),
+    "runtime": (
+        "Runtime",
+        [
+            ("ipc_address", "IPC address"),
+            ("pid_file", "PID file"),
+            ("daemon_log", "Daemon log"),
+            ("auth_token_file", "Auth token"),
+        ],
+    ),
+}
 
 
+def config_paths(config: Any) -> dict[str, dict[str, str]]:
+    """The paths music-cli actually uses, grouped as in CONFIG_GROUPS."""
+    from ..platform.ipc import DEFAULT_TCP_HOST, DEFAULT_TCP_PORT
+    from ..sources.local import LocalSource
+
+    if is_windows():  # the daemon listens on TCP; socket_path is display-only there
+        ipc_address = f"tcp://{DEFAULT_TCP_HOST}:{DEFAULT_TCP_PORT}"
+    else:
+        ipc_address = str(config.socket_path)
+    paths: dict[str, Path | str] = {
+        "config_dir": config.config_dir,
+        "config_file": config.config_file,
+        "radios_file": config.radios_file,
+        "music_dir": LocalSource().music_dir,  # the daemon's library root
+        "history_file": config.history_file,
+        "ai_tracks_file": config.ai_tracks_file,
+        "ai_music_dir": config.ai_music_dir,
+        "youtube_cache_dir": config.youtube_cache_dir,
+        "youtube_cache_file": config.youtube_cache_file,
+        "ipc_address": ipc_address,
+        "pid_file": config.pid_file,
+        "daemon_log": get_path_provider().get_daemon_log_file(config.config_dir),
+        "auth_token_file": config.auth_token_file,
+    }
+    return {
+        group: {key: str(paths[key]) for key, _ in fields}
+        for group, (_, fields) in CONFIG_GROUPS.items()
+    }
+
+
+@supports_json
 @main.command("config")
 def show_config():
-    """Show configuration file locations."""
-    config = get_config()
+    """Show configuration, library and runtime paths."""
+    from .output import emit_json, is_json, plain_field
+    from .render import KeyValues, Panel
+    from .style import get_caps, make_console
 
-    click.echo("Configuration files:")
-    click.echo(f"  Config:        {config.config_file}")
-    click.echo(f"  Radios:        {config.radios_file}")
-    click.echo(f"  History:       {config.history_file}")
-    click.echo(f"  AI Tracks:     {config.ai_tracks_file}")
-    click.echo(f"  AI Music:      {config.ai_music_dir}")
-    click.echo(f"  YouTube Cache: {config.youtube_cache_dir}")
-    click.echo(f"  Socket:        {config.socket_path}")
-    click.echo(f"  PID:           {config.pid_file}")
+    groups = config_paths(get_config())
+    if is_json():
+        emit_json(groups)
+        return
+    if not get_caps().is_tty:
+        for group, values in groups.items():
+            for key, value in values.items():
+                click.echo(f"{group}.{key}\t{plain_field(value)}", color=False)
+        return
+    console = make_console()
+    for group, (title, fields) in CONFIG_GROUPS.items():
+        pairs = [(label, groups[group][key]) for key, label in fields]
+        console.print(Panel(KeyValues(pairs), title, category="system"))
 
 
 @main.command("mood")

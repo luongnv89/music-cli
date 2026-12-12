@@ -10,8 +10,24 @@ from ..daemon import get_daemon_pid, is_daemon_running
 from ..platform import is_windows
 from . import runtime
 from .app import main
+from .common import supports_json
 
 
+def _emit_daemon(record: dict, message: str) -> None:
+    """Write a daemon result: a JSON object with --format json, else one line."""
+    from .output import emit_json, is_json
+
+    if is_json():
+        emit_json(record)
+    else:
+        click.echo(message)
+
+
+def _with_pid(message: str, pid: int | None, label: str = "PID") -> str:
+    return f"{message} ({label}: {pid})" if pid else message
+
+
+@supports_json
 @main.command("daemon")
 @click.argument("action", type=click.Choice(["start", "stop", "restart", "status"]))
 def daemon_control(action):
@@ -24,27 +40,48 @@ def daemon_control(action):
       restart - Restart the daemon
       status  - Check daemon status
     """
+    # A just-spawned daemon's PID is not read back: it may not be written yet,
+    # and get_daemon_pid()'s stale-file cleanup could race the new daemon's
+    # startup. Those results report "pid": null.
     if action == "status":
         pid = get_daemon_pid()
         if pid:
-            click.echo(f"Daemon is running (PID: {pid})")
+            _emit_daemon(
+                {"action": action, "result": "running", "pid": pid},
+                _with_pid("Daemon is running", pid),
+            )
         else:
-            click.echo("Daemon is not running")
+            _emit_daemon(
+                {"action": action, "result": "not_running", "pid": None}, "Daemon is not running"
+            )
 
     elif action == "start":
         if is_daemon_running():
-            click.echo("Daemon is already running")
+            pid = get_daemon_pid()
+            record = {"action": action, "result": "already_running", "pid": pid}
+            _emit_daemon(record, _with_pid("Daemon is already running", pid))
         else:
             runtime.start_daemon_background()
-            click.echo("Daemon started")
+            record = {
+                "action": action,
+                "result": "started",
+                "pid": None,
+                "log": str(runtime._daemon_log_path()),
+            }
+            _emit_daemon(record, "Daemon started")
 
     elif action == "stop":
         pid = get_daemon_pid()
         if pid:
             _terminate_daemon(pid)
-            click.echo("Daemon stopped")
+            _emit_daemon(
+                {"action": action, "result": "stopped", "pid": pid},
+                _with_pid("Daemon stopped", pid),
+            )
         else:
-            click.echo("Daemon is not running")
+            _emit_daemon(
+                {"action": action, "result": "not_running", "pid": None}, "Daemon is not running"
+            )
 
     elif action == "restart":
         pid = get_daemon_pid()
@@ -52,7 +89,14 @@ def daemon_control(action):
             _terminate_daemon(pid)
             time.sleep(0.5)
         runtime.start_daemon_background()
-        click.echo("Daemon restarted")
+        record = {
+            "action": action,
+            "result": "restarted",
+            "pid": None,
+            "previous_pid": pid,
+            "log": str(runtime._daemon_log_path()),
+        }
+        _emit_daemon(record, _with_pid("Daemon restarted", pid, "previous PID"))
 
 
 def _terminate_daemon(pid: int) -> None:

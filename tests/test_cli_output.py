@@ -279,7 +279,6 @@ UNSUPPORTED = [
     ["next"],
     ["mood"],
     ["moods"],
-    ["config"],
     ["radio"],
     ["radio", "list"],
     ["radios", "list"],
@@ -298,7 +297,6 @@ UNSUPPORTED = [
     ["cloud", "key", "set", "openai"],
     ["cloud", "key", "delete", "openai"],
     ["studio", "doctor"],
-    ["daemon", "status"],
     ["update-radios"],
 ]
 
