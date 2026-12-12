@@ -181,7 +181,7 @@ def ai_models_delete(model_id):
 
     # Confirm deletion
     if not click.confirm("\nDelete this model from cache?", default=False, err=True):
-        click.echo("Cancelled.")
+        click.echo("Cancelled.", err=True)
         return
 
     success, message, _ = manager.delete_model(model_id)

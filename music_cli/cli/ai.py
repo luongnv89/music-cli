@@ -182,7 +182,7 @@ def ai_replay(index):
         if response.get("status") == "file_missing":
             # File is missing, offer regeneration
             prompt = response.get("prompt", "Unknown")
-            click.echo(f"Audio file not found for track #{index}")
+            click.echo(f"Audio file not found for track #{index}", err=True)
             click.echo(f"Original prompt: {prompt[:60]}...")
 
             if click.confirm("Regenerate with the same prompt?", default=True, err=True):
@@ -200,7 +200,7 @@ def ai_replay(index):
 
                 click.echo("Regenerated and playing!")
             else:
-                click.echo("Cancelled.")
+                click.echo("Cancelled.", err=True)
                 return
 
         elif "error" in response:
@@ -273,7 +273,7 @@ def ai_remove(index):
         click.echo(f"Track #{index}: {prompt[:60]}...")
 
         if not click.confirm("Remove this track and its audio file?", default=False, err=True):
-            click.echo("Cancelled.")
+            click.echo("Cancelled.", err=True)
             return
 
         response = client.ai_remove(index)

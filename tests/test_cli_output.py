@@ -372,7 +372,23 @@ class TestPromptsOnStderr:
         for prompt in ("Station name", "Stream URL", "Add anyway?"):
             assert prompt in result.stderr
             assert prompt not in result.stdout
-        assert "Cancelled." in result.stdout
+        assert "Cancelled." in result.stderr
+        assert "Cancelled." not in result.stdout
+
+    def test_ai_replay_missing_file_diagnostics_on_stderr(self, runner, monkeypatch) -> None:
+        from unittest.mock import MagicMock
+
+        from music_cli.cli import runtime
+
+        client = MagicMock()
+        client.ai_replay.return_value = {"status": "file_missing", "prompt": "calm piano"}
+        monkeypatch.setattr(runtime, "ensure_daemon", lambda: client)
+        result = runner.invoke(main, ["ai", "replay", "1"], input="n\n")
+        assert result.exit_code == 0, result.output
+        for message in ("Audio file not found for track #1", "Regenerate", "Cancelled."):
+            assert message in result.stderr
+            assert message not in result.stdout
+        client.ai_replay.assert_called_once_with(1)
 
     @pytest.mark.parametrize(
         "answer, args, exit_code, deleted",

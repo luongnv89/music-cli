@@ -139,7 +139,7 @@ def radios_add():
     if not (url.startswith("http://") or url.startswith("https://")):
         click.echo("Warning: URL doesn't start with http:// or https://", err=True)
         if not click.confirm("Add anyway?", default=False, err=True):
-            click.echo("Cancelled.")
+            click.echo("Cancelled.", err=True)
             return
 
     config = get_config()
@@ -172,7 +172,7 @@ def radios_remove(number):
     click.echo(f"URL: {url}")
 
     if not click.confirm("Remove this station?", default=False, err=True):
-        click.echo("Cancelled.")
+        click.echo("Cancelled.", err=True)
         return
 
     removed = config.remove_radio(number)
