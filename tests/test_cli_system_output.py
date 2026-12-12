@@ -87,6 +87,7 @@ def fake_paths(monkeypatch: pytest.MonkeyPatch, root: str, sep: str = "/") -> di
     provider.get_daemon_log_file.side_effect = lambda d: join([str(d), "daemon.log"])
     monkeypatch.setattr(misc_mod, "get_config", lambda: config)
     monkeypatch.setattr(misc_mod, "get_path_provider", lambda: provider)
+    monkeypatch.setattr(misc_mod, "is_windows", lambda: False)  # POSIX branch on every host
     monkeypatch.setattr(
         "music_cli.sources.local.LocalSource",
         lambda: SimpleNamespace(music_dir=expected["music_dir"]),
@@ -199,6 +200,24 @@ class TestConfigTerminal:
         paths = wrapped_paths(runner.invoke(main, ["config"]).stdout)
         assert paths["history_file"] == expected["history_file"]
         assert paths["music_dir"] == WIN_DIR + "\\My Music"
+
+
+class TestFold:
+    """misc._fold cuts by cell, whatever rich version is installed."""
+
+    @pytest.mark.parametrize("width", [1, 7, 24])
+    def test_spaced_path_rejoins_exactly(self, width) -> None:
+        chunks = misc_mod._fold(LONG_DIR, width)
+        assert "".join(chunks) == LONG_DIR
+        assert all(cell_len(chunk) == width for chunk in chunks[:-1])
+        assert 0 < cell_len(chunks[-1]) <= width
+
+    @pytest.mark.parametrize("width", [1, 2, 3])
+    def test_wide_characters_are_kept_in_order(self, width) -> None:
+        path = "/音楽/a 曲"
+        chunks = misc_mod._fold(path, width)
+        assert "".join(chunks) == path
+        assert all(cell_len(chunk) <= max(width, 2) for chunk in chunks)
 
 
 # ---------------------------------------------------------------------------

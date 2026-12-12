@@ -72,6 +72,26 @@ def config_paths(config: Any) -> dict[str, dict[str, str]]:
     }
 
 
+def _fold(text: str, width: int) -> list[str]:
+    """Cut *text* into chunks of at most *width* cells, keeping every character.
+
+    A character wider than *width* gets a chunk of its own. Built on cell_len
+    alone so the result does not depend on rich's chop_cells signature.
+    """
+    from rich.cells import cell_len
+
+    chunks: list[str] = []
+    current = ""
+    for char in text:
+        if current and cell_len(current + char) > width:
+            chunks.append(current)
+            current = ""
+        current += char
+    if current or not chunks:
+        chunks.append(current)
+    return chunks
+
+
 class _PathRows:
     """Label and path rows like render.KeyValues, folding paths by character.
 
@@ -83,7 +103,7 @@ class _PathRows:
         self.pairs = pairs
 
     def __rich_console__(self, console: Any, options: Any) -> Any:
-        from rich.cells import cell_len, chop_cells
+        from rich.cells import cell_len
         from rich.text import Text
 
         from .render import escape_control, literal
@@ -97,7 +117,7 @@ class _PathRows:
                 yield Text.assemble(key, " " * spare, path, no_wrap=True)
                 continue
             yield key
-            for chunk in chop_cells(path, max(1, width - 2)):
+            for chunk in _fold(path, max(1, width - 2)):
                 yield Text("  " + chunk, no_wrap=True)
 
 
