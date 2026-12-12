@@ -51,7 +51,7 @@ class ComposingAnimation:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        self.stop()
+        self._progress.__exit__(exc_type, exc, tb)
 
 
 def ensure_daemon() -> DaemonClient:
