@@ -33,6 +33,8 @@ classifiers = [
 dependencies = [
     "click>=8.0",
     "tomli-w>=1.0",
+    # Terminal theme, capability-aware rendering (music_cli/cli/style.py, #187)
+    "rich>=13",
     # Media controller dependencies (platform-specific)
     "pyobjc-framework-MediaPlayer>=10.0; sys_platform == 'darwin'",
 ]
