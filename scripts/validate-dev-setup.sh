@@ -43,13 +43,13 @@ command -v ffplay >/dev/null && ok "ffplay installed" || bad "ffplay installed" 
 
 # --- Step 4: pinned tool versions match pyproject.toml:70-71 ---
 if [ -x .venv/bin/ruff ]; then
-  .venv/bin/ruff --version | grep -q "0.16.4" \
+  grep -q "0.16.4" < <(.venv/bin/ruff --version) \
     && ok "ruff == 0.16.4" || bad "ruff == 0.16.4" "$( .venv/bin/ruff --version )"
 else
   bad "ruff installed in .venv" "pip install -e '.[dev]'"
 fi
 if [ -x .venv/bin/mypy ]; then
-  .venv/bin/mypy --version | grep -q "2.3.1" \
+  grep -q "2.3.1" < <(.venv/bin/mypy --version) \
     && ok "mypy == 2.3.1" || bad "mypy == 2.3.1" "$( .venv/bin/mypy --version )"
 else
   bad "mypy installed in .venv" "pip install -e '.[dev]'"
