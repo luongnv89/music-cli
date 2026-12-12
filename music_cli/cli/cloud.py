@@ -127,7 +127,7 @@ def key_group():
 def key_set(provider):
     """Securely store the API key for PROVIDER in the system keyring."""
     _validate_provider(provider)
-    api_key = click.prompt(f"{provider.upper()} API key", hide_input=True)
+    api_key = click.prompt(f"{provider.upper()} API key", hide_input=True, err=True)
     _secrets.store_api_key(provider, api_key, keyring_module=_load_keyring())
     click.echo(f"API key for '{provider}' stored in the system keyring.")
 
@@ -148,10 +148,14 @@ def key_get(provider):
 
 
 @key_group.command("delete")
-@click.confirmation_option(prompt="Delete the stored API key?")
+@click.option("--yes", is_flag=True, help="Confirm the action without prompting.")
 @click.argument("provider")
-def key_delete(provider):
+def key_delete(provider, yes):
     """Remove the stored API key for PROVIDER from the system keyring."""
+    # Asked here rather than by confirmation_option, which prompts on stdout
+    # while parsing, before the --format json guard can run (#189).
+    if not yes and not click.confirm("Delete the stored API key?", err=True):
+        raise click.Abort()
     _validate_provider(provider)
     keyring = _load_keyring()
     try:

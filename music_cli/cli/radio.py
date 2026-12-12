@@ -125,12 +125,12 @@ def radios_add():
     """Add a new radio station interactively."""
     click.echo("Add a new radio station\n")
 
-    name = click.prompt("Station name")
+    name = click.prompt("Station name", err=True)
     if not name.strip():
         click.echo("Error: Station name cannot be empty.", err=True)
         sys.exit(1)
 
-    url = click.prompt("Stream URL")
+    url = click.prompt("Stream URL", err=True)
     if not url.strip():
         click.echo("Error: Stream URL cannot be empty.", err=True)
         sys.exit(1)
@@ -138,8 +138,8 @@ def radios_add():
     # Basic URL validation
     if not (url.startswith("http://") or url.startswith("https://")):
         click.echo("Warning: URL doesn't start with http:// or https://", err=True)
-        if not click.confirm("Add anyway?", default=False):
-            click.echo("Cancelled.")
+        if not click.confirm("Add anyway?", default=False, err=True):
+            click.echo("Cancelled.", err=True)
             return
 
     config = get_config()
@@ -171,8 +171,8 @@ def radios_remove(number):
     click.echo(f"Station #{number}: {name}")
     click.echo(f"URL: {url}")
 
-    if not click.confirm("Remove this station?", default=False):
-        click.echo("Cancelled.")
+    if not click.confirm("Remove this station?", default=False, err=True):
+        click.echo("Cancelled.", err=True)
         return
 
     removed = config.remove_radio(number)
@@ -215,6 +215,7 @@ def radio_update():
         "Your choice",
         type=click.Choice(["M", "O", "K", "m", "o", "k"], case_sensitive=False),
         default="M",
+        err=True,
     )
 
     choice = choice.upper()

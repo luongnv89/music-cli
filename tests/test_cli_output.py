@@ -1,0 +1,426 @@
+"""Global --format text|json and stream handling (issue #189).
+
+JSON is parsed back with json.loads; stdout and stderr are always checked
+separately (CliRunner keeps result.stdout and result.stderr apart).
+"""
+
+from __future__ import annotations
+
+import io
+import json
+
+import click
+import pytest
+from click.testing import CliRunner
+
+from music_cli.cli import app as app_mod
+from music_cli.cli import main
+from music_cli.cli import playback as playback_mod
+from music_cli.cli.common import AliasedGroup, get_output_format, supports_json
+from music_cli.cli.output import echo_err, emit_json, emit_list, emit_object, plain_field, to_json
+from music_cli.cli.render import Column
+
+ESC = "\x1b"
+HOSTILE = "Evil\x1b[31mRed\x07"
+TITLE = chr(0x6771) + chr(0x4EAC) + " Lo-Fi"
+RECORDS = [
+    {"index": 1, "name": "Lo-Fi Beats", "url": "https://example.com/lofi", "live": True},
+    {"index": 2, "name": "Tab\there\nnewline", "url": None, "live": False},
+    {"index": 3, "name": HOSTILE, "url": "C:\\music", "live": True},
+]
+STATUS = {"state": "playing", "title": TITLE, "volume": 70, "tags": ["chill", "focus"]}
+COLUMNS = {"index": Column("#", justify="right"), "name": Column("Name")}
+
+
+@pytest.fixture
+def runner() -> CliRunner:
+    return CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _quiet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No update notice, and no colour variables leaking in from the host."""
+    monkeypatch.setattr(app_mod, "_update_checked", True)
+    for name in ("NO_COLOR", "FORCE_COLOR", "COLUMNS", "TERM", "COLORTERM"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def demo():
+    """JSON-capable test commands on the real root group, removed afterwards."""
+
+    @supports_json
+    @main.command("zz-list")
+    def zz_list():
+        echo_err("listing stations")
+        emit_list(RECORDS, COLUMNS)
+
+    @supports_json
+    @main.command("zz-status")
+    def zz_status():
+        emit_object(STATUS, title="Now playing")
+
+    @supports_json
+    @main.command("zz-empty")
+    def zz_empty():
+        emit_list([])
+
+    @main.command("zz-text")
+    def zz_text():
+        click.echo("plain text only")
+
+    yield
+    for name in ("zz-list", "zz-status", "zz-empty", "zz-text"):
+        main.commands.pop(name, None)
+
+
+# ---------------------------------------------------------------------------
+# AC1 — global --format text|json, text by default
+# ---------------------------------------------------------------------------
+
+
+class TestFormatOption:
+    def test_json_list_is_an_array(self, runner, demo) -> None:
+        result = runner.invoke(main, ["--format", "json", "zz-list"])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout) == RECORDS
+        assert result.stdout.count("\n") == 1
+        assert result.stderr == "listing stations\n"
+
+    def test_json_status_is_an_object(self, runner, demo) -> None:
+        result = runner.invoke(main, ["--format", "json", "zz-status"])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout) == STATUS
+
+    def test_json_empty_list(self, runner, demo) -> None:
+        result = runner.invoke(main, ["--format", "json", "zz-empty"])
+        assert json.loads(result.stdout) == []
+
+    def test_format_is_case_insensitive(self, runner, demo) -> None:
+        result = runner.invoke(main, ["--format", "JSON", "zz-status"])
+        assert json.loads(result.stdout) == STATUS
+
+    def test_text_is_the_default(self, runner, demo) -> None:
+        default = runner.invoke(main, ["zz-list"])
+        explicit = runner.invoke(main, ["--format", "text", "zz-list"])
+        assert default.exit_code == explicit.exit_code == 0
+        assert default.stdout == explicit.stdout
+        with pytest.raises(json.JSONDecodeError):
+            json.loads(default.stdout)
+
+    @pytest.mark.parametrize("value", ["xml", "yaml", ""])
+    def test_invalid_format_is_a_usage_error(self, runner, value) -> None:
+        result = runner.invoke(main, ["--format", value, "mood"])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Invalid value for '--format'" in result.stderr
+
+    def test_format_is_listed_in_root_help(self, runner) -> None:
+        result = runner.invoke(main, ["--help"])
+        assert "--format [text|json]" in result.stdout
+
+    def test_get_output_format_outside_click_is_text(self) -> None:
+        assert get_output_format() == "text"
+
+    @pytest.mark.parametrize(
+        "args",
+        [["mood"], ["radio", "list"], ["radios", "list"], ["moods"], ["config"]],
+        ids=" ".join,
+    )
+    def test_existing_text_output_unchanged(self, runner, args) -> None:
+        default = runner.invoke(main, args)
+        explicit = runner.invoke(main, ["--format", "text", *args])
+        assert explicit.exit_code == default.exit_code
+        assert explicit.stdout == default.stdout
+
+
+# ---------------------------------------------------------------------------
+# AC2 — clean JSON, full tab-separated records on pipes
+# ---------------------------------------------------------------------------
+
+
+class TestPlainRecords:
+    def test_one_full_record_per_line(self, runner, demo) -> None:
+        result = runner.invoke(main, ["zz-list"])
+        lines = result.stdout.splitlines()
+        assert len(lines) == len(RECORDS)
+        assert all(line.count("\t") == 3 for line in lines)
+        assert lines[0] == "1\tLo-Fi Beats\thttps://example.com/lofi\ttrue"
+        assert lines[1] == "2\tTab\\there\\nnewline\t\tfalse"
+        assert lines[2] == "3\tEvil\\x1b[31mRed\\x07\tC:\\\\music\ttrue"
+
+    def test_object_is_key_value_records(self, runner, demo) -> None:
+        result = runner.invoke(main, ["zz-status"])
+        assert result.stdout.splitlines() == [
+            "state\tplaying",
+            "title\t" + TITLE,
+            "volume\t70",
+            'tags\t["chill", "focus"]',
+        ]
+
+    def test_records_ignore_terminal_width(self, runner, demo) -> None:
+        narrow = runner.invoke(main, ["zz-list"], env={"COLUMNS": "24"})
+        wide = runner.invoke(main, ["zz-list"], env={"COLUMNS": "200"})
+        assert narrow.stdout == wide.stdout
+        assert "https://example.com/lofi" in narrow.stdout
+
+    def test_empty_list_writes_nothing_on_a_pipe(self, runner, demo) -> None:
+        assert runner.invoke(main, ["zz-empty"]).stdout == ""
+
+    @pytest.mark.parametrize(
+        "value, expected",
+        [(None, ""), (True, "true"), (False, "false"), (3.5, "3.5"), ("a\\b", "a\\\\b")],
+    )
+    def test_plain_field(self, value, expected) -> None:
+        assert plain_field(value) == expected
+
+    def test_heterogeneous_records_share_one_key_order(self, runner) -> None:
+        @supports_json
+        @main.command("zz-mixed")
+        def zz_mixed():
+            emit_list([{"a": 1}, {"b": 2, "a": 3}])
+
+        try:
+            result = runner.invoke(main, ["zz-mixed"])
+        finally:
+            main.commands.pop("zz-mixed", None)
+        assert result.stdout.splitlines() == ["1\t", "3\t2"]
+
+
+class TestEscapeSuppression:
+    COLOUR_ENVS = [
+        {"FORCE_COLOR": "3", "COLORTERM": "truecolor"},
+        {"FORCE_COLOR": "1"},
+        {"NO_COLOR": "1"},
+        {"TERM": "dumb"},
+    ]
+
+    @pytest.mark.parametrize("env", COLOUR_ENVS, ids=lambda e: ",".join(e))
+    @pytest.mark.parametrize("fmt", ["json", "text"])
+    def test_no_escapes_under_any_colour_setting(self, runner, demo, env, fmt) -> None:
+        baseline = runner.invoke(main, ["--format", fmt, "zz-list"])
+        result = runner.invoke(main, ["--format", fmt, "zz-list"], env=env)
+        assert result.exit_code == 0
+        assert ESC not in result.stdout
+        assert result.stdout == baseline.stdout
+
+    def test_no_color_flag_leaves_json_alone(self, runner, demo) -> None:
+        plain = runner.invoke(main, ["--format", "json", "zz-list"])
+        mono = runner.invoke(main, ["--no-color", "--format", "json", "zz-list"])
+        assert mono.stdout == plain.stdout
+
+    def test_control_characters_are_json_escaped(self, runner, demo) -> None:
+        result = runner.invoke(main, ["--format", "json", "zz-list"])
+        assert json.dumps(HOSTILE) in result.stdout
+        assert json.loads(result.stdout)[2]["name"] == HOSTILE
+
+    def test_non_finite_numbers_are_refused(self) -> None:
+        with pytest.raises(ValueError):
+            to_json({"volume": float("nan")})
+
+    @pytest.mark.parametrize("char", [chr(0x9B), chr(0x7F), chr(0x202E), chr(0x2028)])
+    def test_c1_and_format_controls_never_raw(self, char) -> None:
+        value = f"A{char}31mB"
+        text = to_json({"t": value})
+        assert text.isascii()
+        assert json.loads(text) == {"t": value}
+
+    def test_unicode_round_trips(self) -> None:
+        assert json.loads(to_json(STATUS)) == STATUS
+
+
+class TestTerminalRendering:
+    class Tty(io.StringIO):
+        encoding = "utf-8"
+
+        def isatty(self) -> bool:
+            return True
+
+    def _render(self, monkeypatch, emit) -> str:
+        monkeypatch.setenv("COLUMNS", "80")
+        monkeypatch.setenv("NO_COLOR", "1")
+        stream = self.Tty()
+        monkeypatch.setattr("sys.stdout", stream)
+        emit()
+        return stream.getvalue()
+
+    def test_list_renders_a_table(self, monkeypatch) -> None:
+        out = self._render(monkeypatch, lambda: emit_list(RECORDS[:1], COLUMNS))
+        assert "\t" not in out
+        assert "Lo-Fi Beats" in out and "Url" in out and "yes" in out
+
+    def test_empty_list_shows_the_empty_state(self, monkeypatch) -> None:
+        out = self._render(monkeypatch, lambda: emit_list([], empty="No stations yet."))
+        assert "No stations yet." in out
+
+    def test_object_renders_a_panel(self, monkeypatch) -> None:
+        out = self._render(monkeypatch, lambda: emit_object(STATUS, title="Now playing"))
+        assert "Now playing" in out and "playing" in out and "chill, focus" in out
+
+    def test_object_without_title(self, monkeypatch) -> None:
+        out = self._render(monkeypatch, lambda: emit_object({"volume": 70}))
+        assert "Volume" in out and "70" in out
+
+    def test_emit_json_ignores_the_terminal(self, monkeypatch) -> None:
+        out = self._render(monkeypatch, lambda: emit_json({"ok": True}))
+        assert out == '{"ok": true}\n'
+
+
+# ---------------------------------------------------------------------------
+# AC3 — diagnostics and prompts on stderr, unsupported JSON rejected
+# ---------------------------------------------------------------------------
+
+UNSUPPORTED = [
+    [],
+    ["status"],
+    ["st"],
+    ["stop"],
+    ["s"],
+    ["pause"],
+    ["vol", "50"],
+    ["volume"],
+    ["next"],
+    ["mood"],
+    ["moods"],
+    ["config"],
+    ["radio"],
+    ["radio", "list"],
+    ["radios", "list"],
+    ["radio", "add"],
+    ["history"],
+    ["h"],
+    ["history", "list"],
+    ["yt"],
+    ["youtube", "cached"],
+    ["ai"],
+    ["ai", "list"],
+    ["ai", "model"],
+    ["ai", "models", "list"],
+    ["cloud", "key", "list"],
+    ["cloud", "key", "get", "openai"],
+    ["cloud", "key", "set", "openai"],
+    ["cloud", "key", "delete", "openai"],
+    ["studio", "doctor"],
+    ["daemon", "status"],
+    ["update-radios"],
+]
+
+
+class TestUnsupportedJson:
+    @pytest.mark.parametrize("args", UNSUPPORTED, ids=lambda a: " ".join(a) or "bare")
+    def test_rejected_before_any_output(self, runner, args) -> None:
+        result = runner.invoke(main, ["--format", "json", *args], input="secret\n")
+        assert result.exit_code == 2, result.output
+        assert result.stdout == ""
+        assert "does not support --format json; use --format text." in result.stderr
+        assert "API key" not in result.stderr  # no prompt was shown
+        assert "Aborted" not in result.stderr
+
+    def test_rejected_play_never_starts_playback(self, runner, monkeypatch) -> None:
+        def boom(*args, **kwargs):
+            raise AssertionError("playback started")
+
+        monkeypatch.setattr(playback_mod, "_run_play", boom)
+        result = runner.invoke(main, ["--format", "json", "play", "song.mp3"])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+
+    def test_text_only_command_rejected_but_works_as_text(self, runner, demo) -> None:
+        assert runner.invoke(main, ["--format", "json", "zz-text"]).exit_code == 2
+        assert runner.invoke(main, ["zz-text"]).stdout == "plain text only\n"
+
+    @pytest.mark.parametrize(
+        "args",
+        [["--help"], ["radio", "--help"], ["cloud", "key", "set", "-h"], ["--version"]],
+        ids=" ".join,
+    )
+    def test_help_and_version_stay_available(self, runner, args) -> None:
+        result = runner.invoke(main, ["--format", "json", *args])
+        assert result.exit_code == 0
+        assert result.stdout
+
+    def test_group_mark_covers_its_default_action(self, runner) -> None:
+        @supports_json
+        @main.group("zz-group", invoke_without_command=True)
+        @click.pass_context
+        def zz_group(ctx):
+            if ctx.invoked_subcommand is None:
+                emit_list([{"n": 1}])
+
+        @zz_group.command("text")
+        def zz_group_text():
+            click.echo("text")
+
+        try:
+            bare = runner.invoke(main, ["--format", "json", "zz-group"])
+            sub = runner.invoke(main, ["--format", "json", "zz-group", "text"])
+        finally:
+            main.commands.pop("zz-group", None)
+        assert json.loads(bare.stdout) == [{"n": 1}]
+        assert sub.exit_code == 2 and sub.stdout == ""
+
+    def test_subgroups_are_guarded_aliased_groups(self) -> None:
+        from music_cli.cli.cloud import key_group
+
+        assert isinstance(key_group, AliasedGroup)
+
+
+class TestPromptsOnStderr:
+    def test_radio_add_prompts_on_stderr(self, runner) -> None:
+        result = runner.invoke(main, ["radio", "add"], input="My Station\nftp://x\nn\n")
+        assert result.exit_code == 0, result.output
+        for prompt in ("Station name", "Stream URL", "Add anyway?"):
+            assert prompt in result.stderr
+            assert prompt not in result.stdout
+        assert "Cancelled." in result.stderr
+        assert "Cancelled." not in result.stdout
+
+    def test_ai_replay_missing_file_diagnostics_on_stderr(self, runner, monkeypatch) -> None:
+        from unittest.mock import MagicMock
+
+        from music_cli.cli import runtime
+
+        client = MagicMock()
+        client.ai_replay.return_value = {"status": "file_missing", "prompt": "calm piano"}
+        monkeypatch.setattr(runtime, "ensure_daemon", lambda: client)
+        result = runner.invoke(main, ["ai", "replay", "1"], input="n\n")
+        assert result.exit_code == 0, result.output
+        for message in ("Audio file not found for track #1", "Regenerate", "Cancelled."):
+            assert message in result.stderr
+            assert message not in result.stdout
+        client.ai_replay.assert_called_once_with(1)
+
+    @pytest.mark.parametrize(
+        "answer, args, exit_code, deleted",
+        [("y\n", [], 0, True), ("n\n", [], 1, False), ("", ["--yes"], 0, True)],
+        ids=["yes", "no", "flag"],
+    )
+    def test_key_delete_confirms_on_stderr(
+        self, runner, monkeypatch, answer, args, exit_code, deleted
+    ) -> None:
+        from music_cli.cli import cloud as cloud_mod
+
+        calls = []
+        monkeypatch.setattr(cloud_mod, "_load_keyring", lambda: None)
+        monkeypatch.setattr(
+            cloud_mod._secrets, "delete_api_key", lambda p, keyring_module: calls.append(p)
+        )
+        result = runner.invoke(main, ["cloud", "key", "delete", "gmi", *args], input=answer)
+        assert result.exit_code == exit_code, result.output
+        assert "Delete the stored API key?" not in result.stdout
+        assert ("Delete the stored API key?" in result.stderr) is not bool(args)
+        assert calls == (["gmi"] if deleted else [])
+
+    def test_api_key_prompt_on_stderr(self, runner, monkeypatch) -> None:
+        from music_cli.cli import cloud as cloud_mod
+
+        stored = {}
+        monkeypatch.setattr(cloud_mod, "_load_keyring", lambda: None)
+        monkeypatch.setattr(
+            cloud_mod._secrets, "store_api_key", lambda p, k, keyring_module: stored.update({p: k})
+        )
+        result = runner.invoke(main, ["cloud", "key", "set", "gmi"], input="sk-test\n")
+        assert result.exit_code == 0, result.output
+        assert "API key" in result.stderr
+        assert "GMI API key" not in result.stdout
+        assert stored == {"gmi": "sk-test"}

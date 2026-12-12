@@ -7,7 +7,7 @@ import click
 
 from .. import __version__
 from ..config import get_config
-from .common import AliasedGroup
+from .common import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, AliasedGroup
 
 logger = logging.getLogger(__name__)
 
@@ -48,8 +48,16 @@ def _check_for_updates_once() -> None:
 @click.option(
     "--no-color", is_flag=True, default=False, help="Disable emoji/unicode symbols in output"
 )
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(OUTPUT_FORMATS, case_sensitive=False),
+    default=DEFAULT_OUTPUT_FORMAT,
+    show_default=True,
+    help="Output format: text for people, json for scripts.",
+)
 @click.pass_context
-def main(ctx, no_color):
+def main(ctx, no_color, output_format):
     """mc: A command-line music player for coders.
 
     Play local MP3s, stream radio, or generate AI music based on your mood
@@ -58,6 +66,8 @@ def main(ctx, no_color):
     # Task 3.2: NO_COLOR support (https://no-color.org/)
     ctx.ensure_object(dict)
     ctx.obj["no_color"] = no_color or os.environ.get("NO_COLOR", "") != ""
+    # Task 1.3 (#189): commands read it through common.get_output_format()
+    ctx.obj["output_format"] = output_format
 
     # Check for updates on any command
     if ctx.invoked_subcommand is not None:
