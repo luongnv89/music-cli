@@ -253,7 +253,7 @@ link_binary() {
     done
 
     # Shell PATH advice
-    if ! echo "$PATH" | grep -q "$HOME/.local/bin"; then
+    if ! grep -q "$HOME/.local/bin" <<<"$PATH"; then
         warn "'$HOME/.local/bin' is not in your PATH."
         warn "Add the following line to your shell profile (~/.bashrc / ~/.zshrc):"
         warn ""
@@ -336,11 +336,11 @@ main() {
 
     if [ -n "$EXTRAS" ]; then
         printf '  Extras installed: %s%s%s\n' "$YELLOW" "$EXTRAS" "$NC"
-        if echo "$EXTRAS" | grep -q "ai"; then
+        if grep -q "ai" <<<"$EXTRAS"; then
             printf '    AI models are downloaded on first use (~1.5–6 GB each).\n'
             printf '    Try: %smusic-cli ai play --mood focus%s\n' "$CYAN" "$NC"
         fi
-        if echo "$EXTRAS" | grep -q "youtube"; then
+        if grep -q "youtube" <<<"$EXTRAS"; then
             printf '    YouTube streaming is ready.\n'
             printf '    Try: %smusic-cli play -m youtube -s "<URL>"%s\n' "$CYAN" "$NC"
         fi

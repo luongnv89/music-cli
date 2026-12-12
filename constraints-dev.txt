@@ -9,10 +9,10 @@ build==1.5.0
 click==8.4.2
 coverage==7.15.2
 distlib==0.4.3
-filelock==3.32.0
+filelock==4.5.1
 identify==2.6.19
 mypy==2.3.1
-packaging==26.2
+packaging==26.4
 pathspec==1.1.1
 pip-audit==2.10.1
 platformdirs==4.11.0
@@ -26,10 +26,15 @@ rich==15.0.0
 ruff==0.16.4
 # Pinned above the vulnerable 79.0.1 the runner image pre-installs: fixes
 # PYSEC-2026-3447 / CVE-2026-59890 (MANIFEST.in exclude bypass via Unicode
-# normalization), first fixed in 83.0.0. The audit job installs this explicitly
-# (constraints alone do not upgrade a pre-installed, non-required package).
-setuptools==83.0.0
+# normalization, first fixed in 83.0.0) and GHSA-xmj3-9gf7-h52w (first fixed
+# in 84.1.0). The audit job installs this explicitly (constraints alone do
+# not upgrade a pre-installed, non-required package).
+setuptools==84.2.1
 tomli-w==1.2.0
 tomli==2.4.1
 twine==7.0.0
 types-click==7.1.8
+# Transitive (pre-commit) but pinned so pip-audit scans a fixed release:
+# 21.14.10 is the first release free of the PYSEC-2026-43xx advisories, and 21.17.x
+# needs packaging>=26.3, which is why packaging is pinned at 26.4 above.
+virtualenv==21.17.4
