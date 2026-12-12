@@ -11,7 +11,6 @@ keep their confirmations; their context lines and prompts go to stderr.
 from __future__ import annotations
 
 import math
-import sys
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -178,48 +177,50 @@ def youtube_group(ctx):
 @youtube_group.command("list")
 def youtube_cached():
     """List cached YouTube tracks (the default)."""
+    from .output import fail
+
     client = runtime.ensure_daemon()
 
     try:
         response = client.youtube_cached()
 
         if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-            sys.exit(1)
+            fail(response["error"])
 
         emit_youtube_list(response)
 
     except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        fail(e)
 
 
 @youtube_group.command("play")
 @click.argument("number", type=int)
 def youtube_play(number):
     """Play cached YouTube track NUMBER offline."""
+    from .output import fail
+
     client = runtime.ensure_daemon()
 
     try:
         response = client.youtube_play(number)
 
         if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-            sys.exit(1)
+            fail(response["error"])
 
         track = response.get("track") or {}
         title = track.get("title") or "Unknown"
         click.echo(f"{icon(chr(0x25B6))} Playing: {title}")
 
     except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        fail(e)
 
 
 @youtube_group.command("remove")
 @click.argument("number", type=int)
 def youtube_remove(number):
     """Remove cached YouTube track NUMBER, after confirmation."""
+    from .output import fail, usage_error
+
     client = runtime.ensure_daemon()
 
     try:
@@ -229,11 +230,8 @@ def youtube_remove(number):
 
         if not track:
             if not tracks:
-                click.echo("No YouTube history to remove.", err=True)
-            else:
-                click.echo(f"Invalid number. Choose between 1 and {len(tracks)}.", err=True)
-                click.echo(LIST_HINT, err=True)
-            sys.exit(1)
+                fail("No YouTube history to remove.")
+            usage_error(f"Invalid number. Choose between 1 and {len(tracks)}.", LIST_HINT)
 
         title = track.get("title") or "Unknown"
         click.echo(f"Track #{number}: {title}", err=True)
@@ -245,19 +243,19 @@ def youtube_remove(number):
         response = client.youtube_remove(number)
 
         if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-            sys.exit(1)
+            fail(response["error"])
 
         click.echo(f"Removed: {response.get('title', 'Unknown')}")
 
     except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        fail(e)
 
 
 @youtube_group.command("clear")
 def youtube_clear():
     """Clear every cached YouTube track, after confirmation."""
+    from .output import fail
+
     client = runtime.ensure_daemon()
 
     try:
@@ -278,12 +276,10 @@ def youtube_clear():
         response = client.youtube_clear()
 
         if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-            sys.exit(1)
+            fail(response["error"])
 
         removed = response.get("removed_count", 0)
         click.echo(f"Cleared {removed} entry(s).")
 
     except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        fail(e)

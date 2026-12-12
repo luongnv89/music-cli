@@ -1,7 +1,5 @@
 """Radio station management commands."""
 
-import sys
-
 import click
 
 from .. import __version__
@@ -13,6 +11,7 @@ from .common import AliasedGroup, icon
 
 EMPTY_HINT = "Add one with 'mc radio add', or restore the bundled list with 'mc radio update'."
 LIST_HINT = "See the numbers with 'mc radio list'."
+ADD_HINT = "Run 'mc radio add' again and enter a station name and a stream URL."
 
 
 @main.group("radio", cls=AliasedGroup, invoke_without_command=True)
@@ -55,18 +54,16 @@ def radios_list():
 @click.argument("number", type=int)
 def radios_play(number):
     """Play a radio station by its number."""
+    from .output import fail, usage_error
+
     config = get_config()
     station = config.get_radio_by_index(number)
 
     if not station:
         radios = config.get_radios()
         if not radios:
-            click.echo("No radio stations configured.", err=True)
-            click.echo(EMPTY_HINT, err=True)
-        else:
-            click.echo(f"Invalid station number. Choose between 1 and {len(radios)}.", err=True)
-            click.echo(LIST_HINT, err=True)
-        sys.exit(1)
+            fail("No radio stations configured.", EMPTY_HINT)
+        usage_error(f"Invalid station number. Choose between 1 and {len(radios)}.", LIST_HINT)
 
     name, url = station
     client = runtime.ensure_daemon()
@@ -75,30 +72,28 @@ def radios_play(number):
         response = client.play(PlayRequest(mode="radio", source=url))
 
         if "error" in response:
-            click.echo(f"Error: {response['error']}", err=True)
-            sys.exit(1)
+            fail(response["error"])
 
         click.echo(f"{icon(chr(0x25B6))} Playing: {name}")
 
     except ConnectionError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        fail(e)
 
 
 @radios_group.command("add")
 def radios_add():
     """Add a new radio station interactively."""
-    click.echo("Add a new radio station\n")
+    from .output import usage_error
+
+    click.echo("Add a new radio station\n", err=True)
 
     name = click.prompt("Station name", err=True)
     if not name.strip():
-        click.echo("Error: Station name cannot be empty.", err=True)
-        sys.exit(1)
+        usage_error("Station name cannot be empty.", ADD_HINT)
 
     url = click.prompt("Stream URL", err=True)
     if not url.strip():
-        click.echo("Error: Stream URL cannot be empty.", err=True)
-        sys.exit(1)
+        usage_error("Stream URL cannot be empty.", ADD_HINT)
 
     # Basic URL validation
     if not (url.startswith("http://") or url.startswith("https://")):
@@ -120,18 +115,16 @@ def radios_add():
 @click.argument("number", type=int)
 def radios_remove(number):
     """Remove a radio station by its number."""
+    from .output import fail, usage_error
+
     config = get_config()
     radios = config.get_radios()
 
     if not radios:
-        click.echo("No radio stations to remove.", err=True)
-        click.echo(EMPTY_HINT, err=True)
-        sys.exit(1)
+        fail("No radio stations to remove.", EMPTY_HINT)
 
     if not (1 <= number <= len(radios)):
-        click.echo(f"Invalid station number. Choose between 1 and {len(radios)}.", err=True)
-        click.echo(LIST_HINT, err=True)
-        sys.exit(1)
+        usage_error(f"Invalid station number. Choose between 1 and {len(radios)}.", LIST_HINT)
 
     name, url = radios[number - 1]
 
@@ -146,8 +139,7 @@ def radios_remove(number):
     if removed:
         click.echo(f"\nRemoved: {removed[0]}")
     else:
-        click.echo("Error: Failed to remove station.", err=True)
-        sys.exit(1)
+        fail("Failed to remove station.")
 
 
 @radios_group.command("update")

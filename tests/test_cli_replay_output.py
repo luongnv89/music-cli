@@ -452,8 +452,9 @@ class TestYoutubeCommand:
 
     def test_remove_invalid_number_is_actionable(self, runner, client) -> None:
         result = runner.invoke(main, ["yt", "remove", "9"])
-        assert result.exit_code == 1
-        assert "Invalid number. Choose between 1 and 3." in result.stderr
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert "Error: Invalid number. Choose between 1 and 3." in result.stderr
         assert "mc yt list" in result.stderr
 
     def test_remove_from_empty_history(self, runner, client) -> None:
