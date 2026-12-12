@@ -324,6 +324,59 @@ class TestRadiosCache:
         config.radios_file.write_text("Back|https://stream.example/back\n")
         assert config.get_radios() == [("Back", "https://stream.example/back")]
 
+    # Windows can stamp two quick writes with the same mtime (#216); the tests
+    # below pin the mtime to reproduce that on every platform.
+    TICK = (1_700_000_000_000_000_000, 1_700_000_000_000_000_000)
+
+    def test_own_writes_are_seen_within_one_mtime_tick(self, tmp_path: Path) -> None:
+        """add/remove leave no stale list, even at the same mtime and size."""
+        config = Config(config_dir=tmp_path)
+        radios_file = config.radios_file
+        a, b, c = ((n, f"https://stream.example/{n}") for n in ("aaa", "bbb", "ccc"))
+        radios_file.write_text(f"{a[0]}|{a[1]}\n{b[0]}|{b[1]}\n", encoding="utf-8")
+        os.utime(radios_file, ns=self.TICK)
+        assert config.get_radios() == [a, b]
+        size = radios_file.stat().st_size
+
+        assert config.remove_radio(1) == a
+        os.utime(radios_file, ns=self.TICK)
+        assert config.get_radios() == [b]
+
+        config.add_radio(*a)
+        assert config.remove_radio(1) == b
+        config.add_radio(*c)
+        os.utime(radios_file, ns=self.TICK)
+        assert radios_file.stat().st_size == size
+        assert config.get_radios() == [a, c]
+
+    def test_merge_and_overwrite_are_seen_within_one_mtime_tick(self, tmp_path: Path) -> None:
+        config = Config(config_dir=tmp_path)
+        radios_file = config.radios_file
+        radios_file.write_text("Mine|https://stream.example/mine\n", encoding="utf-8")
+        os.utime(radios_file, ns=self.TICK)
+        assert len(config.get_radios()) == 1
+
+        added = config.merge_radios()
+        os.utime(radios_file, ns=self.TICK)
+        assert added > 0 and len(config.get_radios()) == 1 + added
+
+        config.overwrite_radios()
+        os.utime(radios_file, ns=self.TICK)
+        assert ("Mine", "https://stream.example/mine") not in config.get_radios()
+
+    def test_outside_edit_of_another_size_is_seen_within_one_mtime_tick(
+        self, tmp_path: Path
+    ) -> None:
+        config = Config(config_dir=tmp_path)
+        radios_file = config.radios_file
+        radios_file.write_text("Old|https://stream.example/old\n", encoding="utf-8")
+        os.utime(radios_file, ns=self.TICK)
+        assert config.get_radios() == [("Old", "https://stream.example/old")]
+
+        radios_file.write_text("Longer Name|https://stream.example/new\n", encoding="utf-8")
+        os.utime(radios_file, ns=self.TICK)
+        assert config.get_radios() == [("Longer Name", "https://stream.example/new")]
+
 
 class TestDefaultRadios:
     """Offline checks on the bundled station list.

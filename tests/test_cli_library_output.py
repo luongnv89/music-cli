@@ -363,7 +363,7 @@ class TestRadioActions:
 
 class TestRadiosEncoding:
     def test_utf8_names_round_trip_under_any_locale(self, cfg, monkeypatch) -> None:
-        monkeypatch.setattr(config_module.locale, "getpreferredencoding", lambda *a: "cp1252")
+        monkeypatch.setattr(config_module.locale, "getencoding", lambda: "cp1252")
         write_radios(cfg, SAMPLE)
         cfg.add_radio(CJK[1], "https://kr.example")
         assert cfg.get_radios()[-2:] == [
@@ -374,14 +374,14 @@ class TestRadiosEncoding:
         assert cfg.radios_file.read_text(encoding="utf-8") == SAMPLE
 
     def test_legacy_locale_encoded_file_still_reads(self, cfg, monkeypatch) -> None:
-        monkeypatch.setattr(config_module.locale, "getpreferredencoding", lambda *a: "cp1252")
+        monkeypatch.setattr(config_module.locale, "getencoding", lambda: "cp1252")
         cfg.radios_file.write_bytes(f"# Mix\n{CJK[2]}|https://pt.example\n".encode("cp1252"))
         cfg._radios_cache = None
         assert cfg.get_radios() == [(CJK[2], "https://pt.example")]
         assert cfg.get_radios_categorized()[0]["name"] == CJK[2]
 
     def test_legacy_file_converted_before_utf8_appends(self, cfg, monkeypatch) -> None:
-        monkeypatch.setattr(config_module.locale, "getpreferredencoding", lambda *a: "cp1252")
+        monkeypatch.setattr(config_module.locale, "getencoding", lambda: "cp1252")
         cfg.radios_file.write_bytes("# Mix\nCafé FM|https://cafe.example\n".encode("cp1252"))
         cfg._radios_cache = None
         cfg.add_radio(CJK[0], "https://jp.example")
@@ -401,7 +401,7 @@ class TestRadiosEncoding:
         ]
 
     def test_legacy_file_converted_before_merge(self, cfg, monkeypatch) -> None:
-        monkeypatch.setattr(config_module.locale, "getpreferredencoding", lambda *a: "cp1252")
+        monkeypatch.setattr(config_module.locale, "getencoding", lambda: "cp1252")
         cfg.radios_file.write_bytes("# Mix\nCafé FM|https://cafe.example\n".encode("cp1252"))
         cfg._radios_cache = None
         assert cfg.merge_radios() > 0
@@ -410,7 +410,7 @@ class TestRadiosEncoding:
         assert cfg.get_radios()[0] == ("Café FM", "https://cafe.example")
 
     def test_legacy_file_still_reads_when_rewrite_fails(self, cfg, monkeypatch) -> None:
-        monkeypatch.setattr(config_module.locale, "getpreferredencoding", lambda *a: "cp1252")
+        monkeypatch.setattr(config_module.locale, "getencoding", lambda: "cp1252")
         legacy = "# Mix\nCafé FM|https://cafe.example\n".encode("cp1252")
         cfg.radios_file.write_bytes(legacy)
         cfg._radios_cache = None
@@ -421,6 +421,30 @@ class TestRadiosEncoding:
         monkeypatch.setattr(Path, "write_text", read_only)
         assert cfg.get_radios() == [("Café FM", "https://cafe.example")]
         assert cfg.radios_file.read_bytes() == legacy
+
+    def test_legacy_file_keeps_its_names_in_utf8_mode(self, cfg, monkeypatch) -> None:
+        """In UTF-8 mode the preferred encoding is UTF-8 on a cp1252 machine (#216)."""
+        monkeypatch.setattr(config_module.locale, "getpreferredencoding", lambda *a: "utf-8")
+        monkeypatch.setattr(config_module.locale, "getencoding", lambda: "cp1252")
+        cfg.radios_file.write_bytes("# Mix\nCafé FM|https://cafe.example\n".encode("cp1252"))
+        cfg._radios_cache = None
+        assert cfg.get_radios_categorized()[0]["name"] == "Café FM"
+        assert cfg.get_radios() == [("Café FM", "https://cafe.example")]
+        assert cfg.radios_file.read_bytes() == "# Mix\nCafé FM|https://cafe.example\n".encode()
+
+    @pytest.mark.parametrize("locale_encoding", ["utf-8", "no-such-codec"])
+    def test_undecodable_file_is_read_but_not_rewritten(
+        self, cfg, monkeypatch, locale_encoding
+    ) -> None:
+        monkeypatch.setattr(config_module.locale, "getencoding", lambda: locale_encoding)
+        broken = "# Mix\nCafé FM|https://cafe.example\n".encode("cp1252")
+        cfg.radios_file.write_bytes(broken)
+        cfg._radios_cache = None
+        assert cfg.get_radios() == [("Caf\N{REPLACEMENT CHARACTER} FM", "https://cafe.example")]
+        assert cfg.radios_file.read_bytes() == broken
+        cfg.add_radio(CJK[0], "https://jp.example")
+        assert cfg.get_radios()[-1] == (CJK[0], "https://jp.example")
+        assert cfg.radios_file.read_bytes().startswith(broken)
 
 
 class TestRadioUpdate:
