@@ -271,9 +271,6 @@ class TestTerminalRendering:
 # ---------------------------------------------------------------------------
 
 UNSUPPORTED = [
-    [],
-    ["status"],
-    ["st"],
     ["stop"],
     ["s"],
     ["pause"],

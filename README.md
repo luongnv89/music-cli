@@ -67,7 +67,7 @@ Developers deserve a music player that respects the way they work: in the termin
 mc play -M focus    # Start focus music
 mc pause            # Pause for a meeting
 mc resume           # Back to coding
-mc status           # What's playing + an inspirational quote
+mc status           # What's playing (add --quote for a music quote)
 ```
 
 ## How It Works
@@ -107,7 +107,7 @@ mc status           # What's playing + an inspirational quote
 | **YouTube audio** | Paste a URL, stream audio via yt-dlp→ffplay. Played videos are kept in a replay history (`mc yt`) for one-command replay (`music_cli/youtube_history.py:92-104`) |
 | **Context-aware** | Auto-selects music based on time of day and your mood |
 | **Local MP3 playback** | Shuffle your own library with `--auto` |
-| **Inspirational quotes** | Every `status` check comes with a random music quote |
+| **Inspirational quotes** | `mc status --quote` adds a random music quote to the dashboard |
 | **Cross-platform** | Linux, macOS, Windows 10+ |
 
 ## Get Started in 30 Seconds
@@ -238,7 +238,7 @@ mc pause / mc pp            # pause
 mc resume / mc r            # resume
 mc next / mc n              # next track
 mc vol [0-100]              # get/set volume
-mc status / mc st           # full status
+mc status / mc st           # player dashboard (--quote adds a quote)
 
 mc radio                    # list stations
 mc radio play N             # play station #N
@@ -562,20 +562,24 @@ Jazz FM|https://streams.example.com/jazz.mp3
 <details>
 <summary><strong>Status & Quotes</strong></summary>
 
-The `status` command shows playback info plus a random inspirational quote:
+`mc` and `mc status` show the same player dashboard: the playback state first, then the track (and artist when known), the source, a volume meter, the mood, the time context and auto-play. When nothing is playing it suggests what to run next. There is no progress bar, because the player does not report a playback position.
 
 ```bash
 $ mc status
-Status: ▶ playing
-Track: Groove Salad [radio]
-Volume: 80%
-Context: morning / weekday
-
-"Music gives a soul to the universe, wings to the mind, flight to the imagination." - Plato
-
-Version: 0.12.0
-GitHub: https://github.com/luongnv89/music-cli
+╭─┤ Now playing ├──────────────────────────────────────────╮
+│ ▶ Playing                                                │
+│ Groove Salad                                             │
+│                                                          │
+│ Volume     ████████████████████████████████░░░░░░░░  80% │
+│ Source                                             radio │
+│ From         https://ice1.somafm.com/groovesalad-128-mp3 │
+│ Mood                                               focus │
+│ Context                                morning / weekday │
+│ Auto-play                                            off │
+╰──────────────────────────────────────────────────────────╯
 ```
+
+Add a random music quote with `mc status --quote`. `mc --format json status` prints the same data as one JSON object; piped to another program, `mc status` prints `key<TAB>value` records. The version is `mc --version`.
 
 </details>
 

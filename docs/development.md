@@ -45,6 +45,7 @@ music-cli/
 │   ├── cli/                   # Click CLI package (one module per command group)
 │   │   ├── app.py             # Click group + global flags (--no-color, --format)
 │   │   ├── playback.py        # play/pause/resume/stop/next/vol/status
+│   │   ├── dashboard.py       # now-playing dashboard for `mc` and `mc status`
 │   │   ├── radio.py           # radio subcommands
 │   │   ├── youtube.py         # yt replay-history subcommands
 │   │   ├── ai.py / ai_models.py  # ai generation and model management

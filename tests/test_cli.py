@@ -1021,8 +1021,15 @@ class TestHelpShortcut:
 class TestNoColorFlag:
     """--no-color flag and NO_COLOR env var suppress emoji."""
 
+    @pytest.fixture
+    def status_tty(self, monkeypatch):
+        """The status dashboard draws its glyphs on a terminal; a pipe gets records."""
+        monkeypatch.setattr("music_cli.cli.style._is_tty", lambda stream: True)
+
     @patch("music_cli.cli.runtime.ensure_daemon")
-    def test_no_color_flag_status_no_emoji(self, mock_daemon, runner, mock_daemon_client):
+    def test_no_color_flag_status_no_emoji(
+        self, mock_daemon, runner, mock_daemon_client, status_tty
+    ):
         mock_daemon.return_value = mock_daemon_client
         result = runner.invoke(main, ["--no-color", "status"])
         assert result.exit_code == 0
@@ -1036,7 +1043,9 @@ class TestNoColorFlag:
         assert "[playing]" in result.output
 
     @patch("music_cli.cli.runtime.ensure_daemon")
-    def test_no_color_env_status_no_emoji(self, mock_daemon, runner, mock_daemon_client):
+    def test_no_color_env_status_no_emoji(
+        self, mock_daemon, runner, mock_daemon_client, status_tty
+    ):
         mock_daemon.return_value = mock_daemon_client
         result = runner.invoke(main, ["status"], env={"NO_COLOR": "1"})
         assert result.exit_code == 0
@@ -1044,7 +1053,9 @@ class TestNoColorFlag:
         assert "[playing]" in result.output
 
     @patch("music_cli.cli.runtime.ensure_daemon")
-    def test_no_color_env_empty_string_means_color(self, mock_daemon, runner, mock_daemon_client):
+    def test_no_color_env_empty_string_means_color(
+        self, mock_daemon, runner, mock_daemon_client, status_tty
+    ):
         """NO_COLOR='' (empty) should NOT disable color."""
         mock_daemon.return_value = mock_daemon_client
         result = runner.invoke(main, ["status"], env={"NO_COLOR": ""})
@@ -1053,7 +1064,9 @@ class TestNoColorFlag:
         assert "\u25b6" in result.output
 
     @patch("music_cli.cli.runtime.ensure_daemon")
-    def test_color_by_default_status_has_emoji(self, mock_daemon, runner, mock_daemon_client):
+    def test_color_by_default_status_has_emoji(
+        self, mock_daemon, runner, mock_daemon_client, status_tty
+    ):
         mock_daemon.return_value = mock_daemon_client
         # Ensure NO_COLOR is not set
         env = os.environ.copy()

@@ -77,7 +77,7 @@ class TestFacadeReExports:
         ):
             result = runner.invoke(main, ["st"])
         assert result.exit_code == 0
-        assert "Status:" in result.output
+        assert "state\tstopped" in result.output.splitlines()
 
 
 # -------------------------------------------------------------------------
