@@ -17,6 +17,8 @@ from pathlib import Path
 
 import click
 
+from .common import supports_json
+
 # OpenAI-compatible serving endpoint for MiniMax M3 (text reasoning).
 GMI_SERVING_CHAT_URL = "https://api.gmi-serving.com/v1/chat/completions"
 # Inference-engine request queue for the audio models (Music 3.0, Speech 2.8).
@@ -265,6 +267,7 @@ def write_summary(output_dir: Path, results: list[dict]) -> Path:
 
 
 def register_cloud_smoke(cloud_group):
+    @supports_json
     @cloud_group.command("smoke")
     @click.option(
         "--output-dir",
@@ -334,25 +337,13 @@ def register_cloud_smoke(cloud_group):
                 m3_path.write_text(result.pop("text") or "(empty)", encoding="utf-8")
                 result["output_path"] = str(m3_path)
 
+        from .cloud_view import emit_smoke, mask_secret
+
+        # Mask before the summary is written: an HTTP error may echo the key.
+        for result in results:
+            result["error"] = mask_secret(result["error"], api_key)
         summary_path = write_summary(output_dir, results)
 
-        failed = False
-        for result in results:
-            line = (
-                f"{result['check']:>6}: {result['status']}"
-                + (f" in {result['latency_s']}s" if result.get("latency_s") is not None else "")
-                + (
-                    f", {result['size_bytes']} bytes"
-                    if result.get("size_bytes") is not None
-                    else ""
-                )
-                + (f" [{result['format']}]" if result.get("format") else "")
-            )
-            click.echo(line)
-            if result["status"] == "error":
-                click.echo(f"        error: {result['error']}", err=True)
-                failed = True
-
-        click.echo(f"summary: {summary_path}")
-        if failed:
+        emit_smoke(results, summary_path)
+        if any(result["status"] == "error" for result in results):
             raise SystemExit(1)

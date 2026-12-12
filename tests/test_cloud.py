@@ -83,12 +83,12 @@ class TestKeyDeleteList:
     def test_list_empty_then_stored(self, runner, fake_keyring):
         result = runner.invoke(main, ["cloud", "key", "list"])
         assert result.exit_code == 0
-        assert "No cloud API keys stored." in result.output
+        assert "gmi\tfalse" in result.stdout.splitlines()
 
         runner.invoke(main, ["cloud", "key", "set", "gmi"], input=f"{SECRET}\n")
         result = runner.invoke(main, ["cloud", "key", "list"])
         assert result.exit_code == 0
-        assert "gmi" in result.output
+        assert "gmi\ttrue" in result.stdout.splitlines()
         assert SECRET not in result.output
 
 

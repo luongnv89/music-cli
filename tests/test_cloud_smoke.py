@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sys
 import types
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
@@ -22,6 +23,9 @@ from music_cli.cli.cloud_smoke import (
     SPEECH_MODEL,
     run_all_checks,
 )
+from music_cli.cli.cloud_view import MASK, build_smoke, format_size
+from music_cli.cli.render import render_text
+from music_cli.cli.style import GLYPHS, ColorTier, TerminalCaps
 
 SECRET = "gmi-test-secret-value-9f2c"  # noqa: S105 - fake value, never a real credential
 
@@ -349,3 +353,133 @@ class TestSkips:
             "music": "skipped",
             "speech": "skipped",
         }
+
+
+def _mixed_script():
+    """m3 ok, music fails with the key echoed in the error, speech ok."""
+    return [
+        ("POST", "/v1/chat/completions", _m3_ok()),
+        ("POST", "requestqueue/apikey/requests", RuntimeError(f"HTTP 401 for key {SECRET}")),
+        ("POST", "requestqueue/apikey/requests", FakeResponse(json_data={"request_id": "s-1"})),
+        ("GET", "requests/s-1", _queue_success()),
+        ("GET", "storage.googleapis.com", FakeResponse(content=AUDIO_BYTES)),
+    ]
+
+
+def _install_shared(fake_httpx, script):
+    """Like fake_httpx["install"], but every client consumes one shared script."""
+    module = fake_httpx["install"](script)
+    shared = list(script)
+
+    def client(**kwargs):
+        made = FakeClient([])
+        made.script = shared
+        module.clients.append(made)
+        return made
+
+    module.Client = client
+    return module
+
+
+class TestPresentation:
+    def test_piped_records_carry_every_field(self, runner, fake_keyring, fake_httpx, tmp_path):
+        fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
+        _install_shared(fake_httpx, _mixed_script())
+        outdir = tmp_path / "p"
+        result = runner.invoke(main, ["cloud", "smoke", "--output-dir", str(outdir)])
+        assert result.exit_code == 1
+        rows = {line.split("\t")[0]: line.split("\t") for line in result.stdout.splitlines()}
+        assert list(rows) == ["m3", "music", "speech"]
+        check, status, model, latency, size, fmt, _path, error, timestamp = rows["speech"]
+        assert (status, model, size, fmt, error) == ("ok", SPEECH_MODEL, "15", "mp3", "")
+        assert float(latency) >= 0
+        assert timestamp
+        assert rows["music"][1] == "error"
+        assert rows["music"][7] == f"HTTP 401 for key {MASK}"
+        # The summary path is a diagnostic on stderr, so stdout holds only records.
+        assert f"summary: {outdir / 'summary.json'}" in result.stderr
+
+    def test_json_document_with_summary_path(self, runner, fake_keyring, fake_httpx, tmp_path):
+        fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
+        _install_shared(fake_httpx, _mixed_script())
+        outdir = tmp_path / "j"
+        result = runner.invoke(
+            main, ["--format", "json", "cloud", "smoke", "--output-dir", str(outdir)]
+        )
+        assert result.exit_code == 1
+        data = json.loads(result.stdout)
+        assert data["summary_path"] == str(outdir / "summary.json")
+        by_check = {r["check"]: r for r in data["results"]}
+        assert by_check["m3"]["output_path"] == str(outdir / "m3_response.txt")
+        assert by_check["m3"]["format"] == "text"
+        assert by_check["speech"]["size_bytes"] == len(AUDIO_BYTES)
+        assert by_check["music"]["status"] == "error"
+        assert "text" not in by_check["m3"]
+
+    def test_key_never_reaches_output_or_summary(self, runner, fake_keyring, fake_httpx, tmp_path):
+        fake_keyring.set_password(KEYRING_SERVICE, "gmi", SECRET)
+        _install_shared(fake_httpx, _mixed_script())
+        outdir = tmp_path / "m"
+        result = runner.invoke(main, ["cloud", "smoke", "--output-dir", str(outdir)])
+        assert result.exit_code == 1
+        assert SECRET not in result.output
+        summary_text = (outdir / "summary.json").read_text(encoding="utf-8")
+        assert SECRET not in summary_text
+        music = [r for r in json.loads(summary_text)["results"] if r["check"] == "music"][0]
+        assert music["error"] == f"HTTP 401 for key {MASK}"
+        # The artifacts of the checks that passed are still written.
+        assert (outdir / "m3_response.txt").read_text(encoding="utf-8") == "smoke ok"
+        assert (outdir / "speech.mp3").read_bytes() == AUDIO_BYTES
+
+    @pytest.mark.parametrize("unicode", [True, False])
+    def test_terminal_panel(self, unicode):
+        caps = TerminalCaps(ColorTier.MONO, unicode=unicode, width=120, is_tty=True)
+        results = [
+            {
+                "check": "m3",
+                "status": "ok",
+                "model": DEFAULT_M3_MODEL,
+                "latency_s": 0.5,
+                "size_bytes": 8,
+                "format": "text",
+                "output_path": "m3_response.txt",
+                "error": None,
+            },
+            {
+                "check": "music",
+                "status": "error",
+                "model": MUSIC_MODEL,
+                "latency_s": 1.25,
+                "size_bytes": None,
+                "format": None,
+                "output_path": None,
+                "error": "HTTP 503",
+            },
+            {
+                "check": "speech",
+                "status": "skipped",
+                "model": "-",
+                "latency_s": None,
+                "size_bytes": None,
+                "format": None,
+                "output_path": None,
+                "error": None,
+            },
+        ]
+        summary = Path("dist") / "_smoke" / "summary.json"
+        text = render_text(build_smoke(results, summary, caps), caps)
+        ok = GLYPHS["ok"][0 if unicode else 1]
+        assert "Cloud smoke" in text
+        assert f"{ok} ok" in text
+        assert "0.50s" in text and "1.25s" in text
+        assert "8 B" in text
+        assert "music: HTTP 503" in text
+        assert "1 ok, 1 error, 1 skipped" in text
+        assert "summary.json" in text
+
+    @pytest.mark.parametrize(
+        "size,expected",
+        [(None, "-"), (0, "0 B"), (1023, "1023 B"), (2048, "2.0 KB"), (3 * 1024 * 1024, "3.0 MB")],
+    )
+    def test_format_size(self, size, expected):
+        assert format_size(size) == expected

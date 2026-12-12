@@ -279,7 +279,6 @@ UNSUPPORTED = [
     ["radio", "add"],
     ["ai", "model"],
     ["ai", "models", "list"],
-    ["cloud", "key", "list"],
     ["cloud", "key", "get", "openai"],
     ["cloud", "key", "set", "openai"],
     ["cloud", "key", "delete", "openai"],
