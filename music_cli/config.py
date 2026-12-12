@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import locale
 import logging
 import os
 import tomllib
@@ -462,7 +463,19 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
 
     def _write_default_radios(self) -> None:
         """Write default radio stations file."""
-        self.radios_file.write_text(self.DEFAULT_RADIOS)
+        self.radios_file.write_text(self.DEFAULT_RADIOS, encoding="utf-8")
+
+    def _read_radios_text(self) -> str:
+        """Read radios.txt as UTF-8.
+
+        Older versions wrote it in the locale encoding (cp1252 on Windows), so
+        a file that is not valid UTF-8 is decoded with that encoding instead.
+        """
+        try:
+            return self.radios_file.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            legacy = locale.getpreferredencoding(False)
+            return self.radios_file.read_text(encoding=legacy, errors="replace")
 
     def _load_config(self) -> None:
         """Load configuration from file."""
@@ -522,7 +535,7 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
             return list(cached[1])
 
         radios: list[tuple[str, str]] = []
-        for line in self.radios_file.read_text().splitlines():
+        for line in self._read_radios_text().splitlines():
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
@@ -547,7 +560,7 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
         current_category = "Other"
         station_index = 0
 
-        for line in self.radios_file.read_text().splitlines():
+        for line in self._read_radios_text().splitlines():
             line = line.strip()
             if not line:
                 continue
@@ -612,7 +625,7 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
 
     def add_radio(self, name: str, url: str) -> None:
         """Add a new radio station to the radios.txt file."""
-        with self.radios_file.open("a") as f:
+        with self.radios_file.open("a", encoding="utf-8") as f:
             f.write(f"{name}|{url}\n")
 
     def remove_radio(self, index: int) -> tuple[str, str] | None:
@@ -623,7 +636,7 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
         if not self.radios_file.exists():
             return None
 
-        lines = self.radios_file.read_text().splitlines()
+        lines = self._read_radios_text().splitlines()
         radios = self.get_radios()
 
         if not (1 <= index <= len(radios)):
@@ -642,7 +655,9 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
                     continue  # Skip this line (remove it)
             new_lines.append(line)
 
-        self.radios_file.write_text("\n".join(new_lines) + "\n" if new_lines else "")
+        self.radios_file.write_text(
+            "\n".join(new_lines) + "\n" if new_lines else "", encoding="utf-8"
+        )
         return removed
 
     def get_mood_radio(self, mood: str) -> str | None:
@@ -694,7 +709,7 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
         urls: set[str] = set()
         if not self.radios_file.exists():
             return urls
-        for line in self.radios_file.read_text().splitlines():
+        for line in self._read_radios_text().splitlines():
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
@@ -734,7 +749,7 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
             return 0
 
         # Append new stations to existing file
-        with self.radios_file.open("a") as f:
+        with self.radios_file.open("a", encoding="utf-8") as f:
             f.write("\n# ========== NEW STATIONS (added in update) ==========\n\n")
             for name, url in new_stations:
                 if name != url:

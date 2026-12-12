@@ -219,7 +219,7 @@ def cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def write_radios(config, text: str) -> None:
-    config.radios_file.write_text(text)
+    config.radios_file.write_text(text, encoding="utf-8")
     config._radios_cache = None  # never reuse a parse from the same mtime tick
 
 
@@ -324,20 +324,20 @@ class TestRadioActions:
         assert f"Station #2: {LONG_B}" in result.stdout
         assert "Remove this station?" in result.stderr
         assert "Cancelled." in result.stderr and "Cancelled." not in result.stdout
-        assert cfg.radios_file.read_text() == SAMPLE
+        assert cfg.radios_file.read_text(encoding="utf-8") == SAMPLE
 
     def test_remove_default_is_no(self, runner, cfg) -> None:
         write_radios(cfg, SAMPLE)
         result = runner.invoke(main, ["radio", "remove", "1"], input="\n")
         assert result.exit_code == 0
-        assert cfg.radios_file.read_text() == SAMPLE
+        assert cfg.radios_file.read_text(encoding="utf-8") == SAMPLE
 
     def test_remove_confirmed(self, runner, cfg) -> None:
         write_radios(cfg, SAMPLE)
         result = runner.invoke(main, ["radio", "remove", "2"], input="y\n")
         assert result.exit_code == 0
         assert f"Removed: {LONG_B}" in result.stdout
-        assert LONG_B not in cfg.radios_file.read_text()
+        assert LONG_B not in cfg.radios_file.read_text(encoding="utf-8")
 
     def test_remove_empty_suggests_actions(self, runner, cfg) -> None:
         write_radios(cfg, "")
@@ -351,7 +351,7 @@ class TestRadioActions:
         result = runner.invoke(main, ["radio", "add"], input="Odd\nftp://x\nn\n")
         assert result.exit_code == 0
         assert "Cancelled." in result.stderr
-        assert cfg.radios_file.read_text() == SAMPLE
+        assert cfg.radios_file.read_text(encoding="utf-8") == SAMPLE
 
     def test_add_appends_with_next_index(self, runner, cfg) -> None:
         write_radios(cfg, SAMPLE)
@@ -359,6 +359,26 @@ class TestRadioActions:
         assert result.exit_code == 0
         assert "Added: 新しい局" in result.stdout
         assert "Station #4 in your list" in result.stdout
+
+
+class TestRadiosEncoding:
+    def test_utf8_names_round_trip_under_any_locale(self, cfg, monkeypatch) -> None:
+        monkeypatch.setattr(config_module.locale, "getpreferredencoding", lambda *a: "cp1252")
+        write_radios(cfg, SAMPLE)
+        cfg.add_radio(CJK[1], "https://kr.example")
+        assert cfg.get_radios()[-2:] == [
+            (CJK[0], "https://jp.example"),
+            (CJK[1], "https://kr.example"),
+        ]
+        assert cfg.remove_radio(4) == (CJK[1], "https://kr.example")
+        assert cfg.radios_file.read_text(encoding="utf-8") == SAMPLE
+
+    def test_legacy_locale_encoded_file_still_reads(self, cfg, monkeypatch) -> None:
+        monkeypatch.setattr(config_module.locale, "getpreferredencoding", lambda *a: "cp1252")
+        cfg.radios_file.write_bytes(f"# Mix\n{CJK[2]}|https://pt.example\n".encode("cp1252"))
+        cfg._radios_cache = None
+        assert cfg.get_radios() == [(CJK[2], "https://pt.example")]
+        assert cfg.get_radios_categorized()[0]["name"] == CJK[2]
 
 
 class TestRadioUpdate:
@@ -380,7 +400,7 @@ class TestRadioUpdate:
         result = self.run(runner, "\n")
         assert result.exit_code == 0, result.output
         assert f"Added {new} new station(s)" in result.stdout
-        text = cfg.radios_file.read_text()
+        text = cfg.radios_file.read_text(encoding="utf-8")
         assert text.startswith(self.OLD)
         assert cfg.get_new_default_stations() == []
         assert not cfg.backup_radios_path().exists()
@@ -391,22 +411,22 @@ class TestRadioUpdate:
         assert result.exit_code == 0, result.output
         backup = cfg.backup_radios_path()
         assert f"backed up to: {backup}" in result.stdout
-        assert backup.read_text() == self.OLD
-        assert cfg.radios_file.read_text() == cfg.DEFAULT_RADIOS
+        assert backup.read_text(encoding="utf-8") == self.OLD
+        assert cfg.radios_file.read_text(encoding="utf-8") == cfg.DEFAULT_RADIOS
 
     def test_keep_changes_nothing(self, runner, cfg) -> None:
         write_radios(cfg, self.OLD)
         result = self.run(runner, "k\n")
         assert result.exit_code == 0
         assert "Kept your existing radio stations unchanged" in result.stdout
-        assert cfg.radios_file.read_text() == self.OLD
+        assert cfg.radios_file.read_text(encoding="utf-8") == self.OLD
         assert not cfg.backup_radios_path().exists()
 
     def test_invalid_choice_reprompts(self, runner, cfg) -> None:
         write_radios(cfg, self.OLD)
         result = self.run(runner, "x\nk\n")
         assert result.exit_code == 0
-        assert cfg.radios_file.read_text() == self.OLD
+        assert cfg.radios_file.read_text(encoding="utf-8") == self.OLD
 
     def test_up_to_date(self, runner, cfg) -> None:
         result = self.run(runner, "")
