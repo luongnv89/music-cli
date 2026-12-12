@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Add `rich` as a runtime dependency and `music_cli/cli/style.py`, the shared terminal theme the CLI redesign builds on. It defines the semantic style roles (default text, bold titles, dim hints, per-category borders, green-to-yellow-to-red meters) and resolves the colour tier (truecolor, 256, 16 or monochrome), Unicode or ASCII glyphs and the usable width separately for stdout and stderr, honouring `--no-color`, `NO_COLOR`, `FORCE_COLOR`, `TERM=dumb` and `COLUMNS` (positive `COLUMNS`, then the terminal size, then 80, never below 20). No command output changes yet ([#187](https://github.com/luongnv89/music-cli/issues/187)).
+
 ## [0.12.0] - 2026-10-19
 
 ### Added
