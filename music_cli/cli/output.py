@@ -14,7 +14,7 @@ marks itself with ``common.supports_json``; any other command rejects
 
 Colour settings (--no-color, NO_COLOR, FORCE_COLOR) never change the JSON or
 piped records. Diagnostics and prompts belong on stderr (``echo_err``,
-``print_error``, ``click.confirm(..., err=True)``), so stdout stays parseable.
+``print_error``, ``confirm_err``, ``prompt_err``), so stdout stays parseable.
 
 Failures (#200) go through ``fail`` (exit 1: the daemon, a remote service or
 the machine could not do it) or ``usage_error`` (exit 2: the user's input is
@@ -24,6 +24,7 @@ stderr and nothing to stdout.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 from collections.abc import Mapping, Sequence
@@ -159,6 +160,23 @@ def emit_object(record: Record, *, title: str | None = None) -> None:
 def echo_err(message: str = "") -> None:
     """Write a diagnostic line to stderr, keeping stdout for results."""
     click.echo(message, err=True)
+
+
+def confirm_err(text: str, **kwargs: Any) -> Any:
+    """``click.confirm`` with the prompt and the typed answer on stderr.
+
+    On Windows click passes the prompt's last character to the input function
+    without redirecting stdout, so that character (and any echoed answer) would
+    land on stdout. Redirecting here keeps stdout clean on every platform.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        return click.confirm(text, err=True, **kwargs)
+
+
+def prompt_err(text: str, **kwargs: Any) -> Any:
+    """``click.prompt`` on stderr on every platform; see ``confirm_err``."""
+    with contextlib.redirect_stdout(sys.stderr):
+        return click.prompt(text, err=True, **kwargs)
 
 
 def fail(message: Any, hint: str | None = None) -> NoReturn:

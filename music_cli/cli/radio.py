@@ -83,22 +83,22 @@ def radios_play(number):
 @radios_group.command("add")
 def radios_add():
     """Add a new radio station interactively."""
-    from .output import usage_error
+    from .output import confirm_err, prompt_err, usage_error
 
     click.echo("Add a new radio station\n", err=True)
 
-    name = click.prompt("Station name", err=True)
+    name = prompt_err("Station name")
     if not name.strip():
         usage_error("Station name cannot be empty.", ADD_HINT)
 
-    url = click.prompt("Stream URL", err=True)
+    url = prompt_err("Stream URL")
     if not url.strip():
         usage_error("Stream URL cannot be empty.", ADD_HINT)
 
     # Basic URL validation
     if not (url.startswith("http://") or url.startswith("https://")):
         click.echo("Warning: URL doesn't start with http:// or https://", err=True)
-        if not click.confirm("Add anyway?", default=False, err=True):
+        if not confirm_err("Add anyway?", default=False):
             click.echo("Cancelled.", err=True)
             return
 
@@ -115,7 +115,7 @@ def radios_add():
 @click.argument("number", type=int)
 def radios_remove(number):
     """Remove a radio station by its number."""
-    from .output import fail, usage_error
+    from .output import confirm_err, fail, usage_error
 
     config = get_config()
     radios = config.get_radios()
@@ -131,7 +131,7 @@ def radios_remove(number):
     click.echo(f"Station #{number}: {name}")
     click.echo(f"URL: {url}")
 
-    if not click.confirm("Remove this station?", default=False, err=True):
+    if not confirm_err("Remove this station?", default=False):
         click.echo("Cancelled.", err=True)
         return
 
@@ -145,6 +145,8 @@ def radios_remove(number):
 @radios_group.command("update")
 def radio_update():
     """Update radio stations list after version upgrade."""
+    from .output import prompt_err
+
     config = get_config()
 
     new_stations = config.get_new_default_stations()
@@ -170,11 +172,10 @@ def radio_update():
     click.echo("  [O] Overwrite - Replace with new defaults (backs up old file)")
     click.echo("  [K] Keep    - Keep your current stations unchanged\n")
 
-    choice = click.prompt(
+    choice = prompt_err(
         "Your choice",
         type=click.Choice(["M", "O", "K", "m", "o", "k"], case_sensitive=False),
         default="M",
-        err=True,
     )
 
     choice = choice.upper()

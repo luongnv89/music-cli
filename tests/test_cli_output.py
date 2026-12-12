@@ -409,6 +409,34 @@ class TestPromptsOnStderr:
         assert "GMI API key" not in result.stdout
         assert stored == {"gmi": "sk-test"}
 
+    @pytest.mark.parametrize(
+        ("args", "answers", "exit_code", "stdout"),
+        [
+            (["cloud", "key", "delete", "gmi"], "n\n", 0, ""),
+            (["cloud", "key", "set", "gmi"], "sk-test\n", 0, "API key for 'gmi' stored"),
+            (["radio", "add"], "  \n", 2, ""),
+            (["radio", "add"], "My Station\nftp://x\nn\n", 0, ""),
+        ],
+        ids=["confirm", "hidden", "empty-prompt", "add-anyway"],
+    )
+    def test_windows_prompt_path_keeps_stdout_clean(
+        self, runner, monkeypatch, args, answers, exit_code, stdout
+    ) -> None:
+        """On Windows click feeds the prompt's last character to input() without
+        redirecting stdout; that character and the typed answer stay on stderr."""
+        from music_cli.cli import cloud as cloud_mod
+
+        monkeypatch.setattr(click.termui, "WIN", True)
+        monkeypatch.setattr(cloud_mod, "_load_keyring", lambda: None)
+        monkeypatch.setattr(cloud_mod._secrets, "store_api_key", lambda *a, **k: None)
+        result = runner.invoke(main, args, input=answers)
+        assert result.exit_code == exit_code, result.output
+        if stdout:
+            assert result.stdout.startswith(stdout)
+            assert "sk-test" not in result.output
+        else:
+            assert result.stdout == ""
+
 
 # ---------------------------------------------------------------------------
 # #200 - one error contract: stderr only, exit 1 for failures, 2 for bad input
@@ -579,7 +607,15 @@ class TestErrorStreams:
 
     @pytest.mark.parametrize(
         "args",
-        [["history"], ["history", "list"], ["ai"], ["ai", "list"], ["ai", "remove", "1"]],
+        [
+            ["history"],
+            ["history", "list"],
+            ["ai"],
+            ["ai", "list"],
+            ["ai", "remove", "1"],
+            ["yt", "remove", "1"],
+            ["yt", "clear"],
+        ],
         ids=" ".join,
     )
     def test_list_error_payload_is_not_an_empty_list(self, runner, daemon_socket, args) -> None:

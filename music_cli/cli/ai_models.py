@@ -155,7 +155,7 @@ def ai_models_delete(model_id):
       mc ai model delete bark
     """
     from ..model_manager import ModelManager
-    from .output import echo_err, fail, usage_error
+    from .output import confirm_err, echo_err, fail, usage_error
     from .render import escape_control
 
     config = get_config()
@@ -182,7 +182,7 @@ def ai_models_delete(model_id):
         click.echo("\nWarning: This is currently the default model!", err=True)
 
     # Confirm deletion
-    if not click.confirm("\nDelete this model from cache?", default=False, err=True):
+    if not confirm_err("\nDelete this model from cache?", default=False):
         click.echo("Cancelled.", err=True)
         return
 

@@ -228,12 +228,14 @@ def youtube_play(number):
 @click.argument("number", type=int)
 def youtube_remove(number):
     """Remove cached YouTube track NUMBER, after confirmation."""
-    from .output import fail, usage_error
+    from .output import confirm_err, fail, usage_error
 
     client = runtime.ensure_daemon()
 
     try:
         cached_response = client.youtube_cached()
+        if "error" in cached_response:
+            fail(cached_response["error"])
         tracks = cached_response.get("tracks", [])
         track = next((t for t in tracks if t.get("index") == number), None)
 
@@ -245,7 +247,7 @@ def youtube_remove(number):
         title = track.get("title") or "Unknown"
         click.echo(f"Track #{number}: {title}", err=True)
 
-        if not click.confirm("Remove this entry?", default=False, err=True):
+        if not confirm_err("Remove this entry?", default=False):
             click.echo("Cancelled.", err=True)
             return
 
@@ -263,12 +265,14 @@ def youtube_remove(number):
 @youtube_group.command("clear")
 def youtube_clear():
     """Clear every cached YouTube track, after confirmation."""
-    from .output import fail
+    from .output import confirm_err, fail
 
     client = runtime.ensure_daemon()
 
     try:
         cached_response = client.youtube_cached()
+        if "error" in cached_response:
+            fail(cached_response["error"])
         stats = cached_response.get("stats", {})
         count = stats.get("count", 0)
 
@@ -278,7 +282,7 @@ def youtube_clear():
 
         click.echo(f"This will remove {count} YouTube history entry(s).", err=True)
 
-        if not click.confirm("Clear entire YouTube history?", default=False, err=True):
+        if not confirm_err("Clear entire YouTube history?", default=False):
             click.echo("Cancelled.", err=True)
             return
 

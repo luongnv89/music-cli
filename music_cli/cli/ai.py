@@ -149,7 +149,7 @@ def ai_replay(index):
     using the original prompt.
     """
     from .ai_view import emit_completion, generation_progress
-    from .output import fail
+    from .output import confirm_err, fail
     from .render import escape_control
 
     client = runtime.ensure_daemon()
@@ -164,7 +164,7 @@ def ai_replay(index):
             click.echo(f"Audio file not found for track #{index}", err=True)
             click.echo(f"Original prompt: {escape_control(prompt)}", err=True)
 
-            if not click.confirm("Regenerate with the same prompt?", default=True, err=True):
+            if not confirm_err("Regenerate with the same prompt?", default=True):
                 click.echo("Cancelled.", err=True)
                 return
 
@@ -238,7 +238,7 @@ def _find_track(client, index: int, action: str) -> dict:
 def ai_remove(index):
     """Remove an AI track and its audio file."""
     from .ai_view import ai_record, format_duration, format_played
-    from .output import fail
+    from .output import confirm_err, fail
     from .render import escape_control
 
     client = runtime.ensure_daemon()
@@ -254,7 +254,7 @@ def ai_remove(index):
         )
         click.echo(escape_control(details), err=True)
 
-        if not click.confirm("Remove this track and its audio file?", default=False, err=True):
+        if not confirm_err("Remove this track and its audio file?", default=False):
             click.echo("Cancelled.", err=True)
             return
 
