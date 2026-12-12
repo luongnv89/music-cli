@@ -271,12 +271,6 @@ class TestTerminalRendering:
 # ---------------------------------------------------------------------------
 
 UNSUPPORTED = [
-    ["stop"],
-    ["s"],
-    ["pause"],
-    ["vol", "50"],
-    ["volume"],
-    ["next"],
     ["mood"],
     ["moods"],
     ["radio"],
