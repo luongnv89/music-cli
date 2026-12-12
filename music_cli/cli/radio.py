@@ -1,6 +1,5 @@
 """Radio station management commands."""
 
-import shutil
 import sys
 
 import click
@@ -11,6 +10,9 @@ from ..config import get_config
 from . import runtime
 from .app import main
 from .common import AliasedGroup, icon
+
+EMPTY_HINT = "Add one with 'mc radio add', or restore the bundled list with 'mc radio update'."
+LIST_HINT = "See the numbers with 'mc radio list'."
 
 
 @main.group("radio", cls=AliasedGroup, invoke_without_command=True)
@@ -43,49 +45,10 @@ def radios_group(ctx):
 @radios_group.command("list")
 def radios_list():
     """List all available radio stations."""
+    from .stations import emit_station_list
+
     config = get_config()
-    radios = config.get_radios_categorized()
-
-    if not radios:
-        click.echo(f"No stations configured. Add stations to: {config.radios_file}")
-        click.echo("Or run: mc radio add")
-        return
-
-    click.echo("Available radio stations:\n")
-
-    # Group stations by category
-    categories: dict[str, list[dict]] = {}
-    for station in radios:
-        cat = station["category"]
-        if cat not in categories:
-            categories[cat] = []
-        categories[cat].append(station)
-
-    # Get terminal width and calculate columns
-    terminal_width = shutil.get_terminal_size().columns
-    col_width = 24  # Width for each column
-    indent = 4  # Left margin for station rows
-    # Calculate number of columns that fit (minimum 1, maximum 6)
-    num_cols = max(1, min(6, (terminal_width - indent) // col_width))
-
-    # Display each category
-    for category, stations in categories.items():
-        click.echo(f"  [{category}]")
-
-        for i in range(0, len(stations), num_cols):
-            row_parts = []
-            for j in range(num_cols):
-                if i + j < len(stations):
-                    station = stations[i + j]
-                    name = station["name"][: col_width - 5]
-                    col_str = f"{station['index']:2}. {name}"
-                    row_parts.append(f"{col_str:<{col_width}}")
-            click.echo(f"  {''.join(row_parts)}")
-
-        click.echo()  # Empty line after each category
-
-    click.echo(f"Total: {len(radios)} station(s)")
-    click.echo("Play with: mc radio play <number>")
+    emit_station_list(config.get_radios_categorized(), config.radios_file)
 
 
 @radios_group.command("play")
@@ -99,8 +62,10 @@ def radios_play(number):
         radios = config.get_radios()
         if not radios:
             click.echo("No radio stations configured.", err=True)
+            click.echo(EMPTY_HINT, err=True)
         else:
             click.echo(f"Invalid station number. Choose between 1 and {len(radios)}.", err=True)
+            click.echo(LIST_HINT, err=True)
         sys.exit(1)
 
     name, url = station
@@ -160,10 +125,12 @@ def radios_remove(number):
 
     if not radios:
         click.echo("No radio stations to remove.", err=True)
+        click.echo(EMPTY_HINT, err=True)
         sys.exit(1)
 
     if not (1 <= number <= len(radios)):
         click.echo(f"Invalid station number. Choose between 1 and {len(radios)}.", err=True)
+        click.echo(LIST_HINT, err=True)
         sys.exit(1)
 
     name, url = radios[number - 1]

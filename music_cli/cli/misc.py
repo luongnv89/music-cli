@@ -171,9 +171,6 @@ def list_moods(mood_name):
         return
 
     from ..context.mood import MoodContext
+    from .stations import emit_mood_list
 
-    click.echo("Available moods:")
-    for mood in MoodContext.get_all_moods():
-        click.echo(f"  - {mood}")
-    click.echo("\nPlay directly: mc mood <mood>")
-    click.echo("Or use with: mc play --mood <mood>")
+    emit_mood_list(MoodContext.get_all_moods())
