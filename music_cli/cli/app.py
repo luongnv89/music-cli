@@ -39,8 +39,30 @@ def _check_for_updates_once() -> None:
         logger.debug(f"Update check failed: {e}")
 
 
+# Task 1.5 (#191): root help lists commands by purpose. A new top-level
+# command belongs in one of these, or it is listed under "Other".
+ROOT_HELP_SECTIONS = (
+    ("Playback", ("play", "pause", "resume", "next", "stop", "status", "vol")),
+    ("Discover", ("radio", "mood", "history", "yt")),
+    ("Create", ("ai", "studio")),
+    ("System", ("cloud", "config", "daemon")),
+)
+
+ROOT_HELP_EXAMPLES = (
+    ("mc play", "Radio for your mood and the time of day"),
+    ("mc play ~/song.mp3", "Play a local file"),
+    ("mc play -M focus", "Radio for a mood"),
+    ("mc radio list", "Browse the radio stations"),
+    ("mc ai play", "Generate a track with AI"),
+    ("mc status", "Show what is playing"),
+    ("mc COMMAND -h", "Help for any command"),
+)
+
+
 @click.group(
     cls=AliasedGroup,
+    sections=ROOT_HELP_SECTIONS,
+    examples=ROOT_HELP_EXAMPLES,
     invoke_without_command=True,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
