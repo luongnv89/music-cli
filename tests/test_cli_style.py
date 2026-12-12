@@ -378,6 +378,16 @@ class TestWidth:
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture
+def modern_windows(monkeypatch):
+    """Stop Rich treating the runner as a legacy Windows console.
+
+    On a Windows runner Rich enables legacy mode and narrows the console by
+    one column, so exact-width checks pin that decision off everywhere.
+    """
+    monkeypatch.setattr("rich.console.detect_legacy_windows", lambda: False)
+
+
 class TestConsole:
     @pytest.mark.parametrize(
         ("env", "system"),
@@ -405,7 +415,9 @@ class TestConsole:
         console.print("[title]Now playing[/title]")
         assert f"{ESC}[1mNow playing" in stream.getvalue()
 
-    def test_console_ignores_conflicting_process_environment(self, monkeypatch) -> None:
+    def test_console_ignores_conflicting_process_environment(
+        self, monkeypatch, modern_windows
+    ) -> None:
         monkeypatch.setenv("COLUMNS", "33")
         monkeypatch.setenv("NO_COLOR", "1")
         monkeypatch.setenv("FORCE_COLOR", "0")
@@ -438,11 +450,18 @@ class TestConsole:
         assert console.color_system is None
 
     @pytest.mark.parametrize("env", [{"TERM": "dumb"}, {"TERM": "dumb", "FORCE_COLOR": "1"}])
-    def test_width_survives_a_dumb_terminal(self, monkeypatch, env) -> None:
+    def test_width_survives_a_dumb_terminal(self, monkeypatch, modern_windows, env) -> None:
         # Rich reports 80 columns on TERM=dumb unless a height is passed too.
         monkeypatch.setenv("TERM", "dumb")
         console = make_console(stream=FakeStream(tty=True), env={**env, "COLUMNS": "40"})
         assert console.width == 40
+
+    def test_legacy_windows_console_is_one_column_narrower(self, monkeypatch) -> None:
+        # Legacy mode stays Rich's call; it renders one column short of caps.
+        monkeypatch.setattr("rich.console.detect_legacy_windows", lambda: True)
+        console = make_console(stream=FakeStream(), env={"COLUMNS": "100"}, no_color=False)
+        assert console.legacy_windows is True
+        assert console.width == 99
 
     def test_console_height_from_terminal_else_25(self, terminal_size) -> None:
         terminal_size(132)

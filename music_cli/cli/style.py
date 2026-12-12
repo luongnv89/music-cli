@@ -271,7 +271,8 @@ def make_console(
     Every setting Rich would otherwise re-derive from the environment is
     passed explicitly, so the console always matches ``resolve_caps``. The
     height matters too: without it Rich reports 80 columns on TERM=dumb
-    whatever width it was given. Legacy Windows consoles stay Rich's call.
+    whatever width it was given. Legacy Windows consoles stay Rich's call,
+    and Rich renders them one column narrower than ``caps.width``.
     """
     if stream is None:
         stream = sys.stderr if err else sys.stdout
