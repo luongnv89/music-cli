@@ -129,6 +129,20 @@ def column(out: str, header: str) -> str:
     return squash("".join(parts))
 
 
+def stdout_after_confirm(stdout: str, typed: str) -> str:
+    """Drop the Windows-only echo of a typed confirm answer from stdout.
+
+    On Windows, click's _readline_prompt hands the prompt's last character to
+    the input function without redirecting stdout to stderr, so CliRunner
+    writes " <typed>\n" to stdout even for click.confirm(err=True). Only that
+    exact prefix is removed, and only on Windows; everything else must match.
+    """
+    echo = f" {typed}\n"
+    if sys.platform == "win32" and stdout.startswith(echo):
+        return stdout[len(echo) :]
+    return stdout
+
+
 def assert_fits(text: str, width: int) -> None:
     for line in text.splitlines():
         assert cell_len(line) <= width, f"{line!r} is wider than {width}"
@@ -419,7 +433,7 @@ class TestYoutubeCommand:
     def test_remove_cancelled(self, runner, client) -> None:
         result = runner.invoke(main, ["yt", "remove", "2"], input="n\n")
         assert result.exit_code == 0
-        assert result.stdout == ""
+        assert stdout_after_confirm(result.stdout, "n") == ""
         assert "Track #2: Short one" in result.stderr
         assert "Remove this entry? [y/N]" in result.stderr
         assert "Cancelled." in result.stderr
@@ -434,7 +448,7 @@ class TestYoutubeCommand:
         result = runner.invoke(main, ["yt", "remove", "2"], input="y\n")
         assert result.exit_code == 0
         client.youtube_remove.assert_called_once_with(2)
-        assert result.stdout == "Removed: Short one\n"
+        assert stdout_after_confirm(result.stdout, "y") == "Removed: Short one\n"
 
     def test_remove_invalid_number_is_actionable(self, runner, client) -> None:
         result = runner.invoke(main, ["yt", "remove", "9"])
@@ -451,7 +465,7 @@ class TestYoutubeCommand:
     def test_clear_cancelled(self, runner, client) -> None:
         result = runner.invoke(main, ["yt", "clear"], input="n\n")
         assert result.exit_code == 0
-        assert result.stdout == ""
+        assert stdout_after_confirm(result.stdout, "n") == ""
         assert "This will remove 3 YouTube history entry(s)." in result.stderr
         assert "Clear entire YouTube history? [y/N]" in result.stderr
         assert "Cancelled." in result.stderr
@@ -460,7 +474,7 @@ class TestYoutubeCommand:
     def test_clear_confirmed(self, runner, client) -> None:
         result = runner.invoke(main, ["yt", "clear"], input="y\n")
         assert result.exit_code == 0
-        assert result.stdout == "Cleared 3 entry(s).\n"
+        assert stdout_after_confirm(result.stdout, "y") == "Cleared 3 entry(s).\n"
 
     def test_clear_empty(self, runner, client) -> None:
         client.youtube_cached.return_value = {"tracks": [], "stats": {"count": 0}}
