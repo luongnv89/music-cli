@@ -1,14 +1,155 @@
-"""YouTube cache/history commands."""
+"""YouTube cache/history commands.
 
+``mc yt`` lists every YouTube track played, with its selection number, full
+title, duration (h:mm:ss, or "unknown") and whether the audio is cached for
+offline replay or will stream again. A terminal gets a table that wraps or
+stacks to fit; a pipe gets one tab-separated record per track and
+``--format json`` an array of records (see output.py). Removal and clear
+keep their confirmations; their context lines and prompts go to stderr.
+"""
+
+from __future__ import annotations
+
+import math
 import sys
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
 import click
 
 from . import runtime
 from .app import main
-from .common import AliasedGroup, icon
+from .common import AliasedGroup, icon, supports_json
+from .history import format_played
+
+if TYPE_CHECKING:
+    from rich.console import RenderableType
+
+EMPTY_MESSAGE = "No YouTube history yet."
+EMPTY_ACTIONS = (("mc play 'https://youtube.com/watch?v=...'", "(play a YouTube URL to add it)"),)
+LIST_ACTIONS = (
+    ("mc yt play <number>", "(replay a track)"),
+    ("mc yt remove <number>", "(remove one)"),
+)
+LIST_HINT = "List entries with: mc yt list"
+RECORD_KEYS = (
+    "index",
+    "title",
+    "artist",
+    "duration",
+    "file_exists",
+    "file_size_mb",
+    "timestamp",
+    "url",
+    "video_id",
+)
 
 
+def _number(value: Any) -> int | float | None:
+    """A finite, non-negative number, or None; JSON has no NaN or infinity."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:  # an int too large for a float
+        return None
+    return value if finite and value >= 0 else None
+
+
+def youtube_record(track: Mapping[str, Any]) -> dict[str, Any]:
+    """One cached-track entry as a record; an unknown duration is null, 0 stays 0."""
+    record = {key: track.get(key) for key in RECORD_KEYS}
+    record["duration"] = _number(track.get("duration"))
+    record["file_size_mb"] = _number(track.get("file_size_mb"))
+    record["file_exists"] = bool(track.get("file_exists"))
+    return record
+
+
+def format_duration(seconds: Any) -> str:
+    """Seconds as "m:ss", or "h:mm:ss" from an hour up; "unknown" when not known."""
+    value = _number(seconds)
+    if value is None:
+        return "unknown"
+    hours, rest = divmod(int(value), 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+def cache_label(record: Mapping[str, Any]) -> str:
+    """Whether the audio replays offline ("cached") or streams again."""
+    if not record.get("file_exists"):
+        return "not cached (will stream)"
+    size = _number(record.get("file_size_mb"))
+    return f"cached ({size:.1f} MB)" if size else "cached"
+
+
+def _stats_line(stats: Mapping[str, Any], count: int) -> str:
+    line = f"Total: {count} track(s)"
+    size = _number(stats.get("total_size_mb"))
+    limit = _number(stats.get("max_size_gb"))
+    if size is not None and limit:
+        usage = _number(stats.get("usage_percent")) or 0
+        line += f", cache {size:.1f} MB of {limit:g} GB ({usage:.0f}%)"
+    return line
+
+
+def build_youtube_list(
+    records: Sequence[Mapping[str, Any]], stats: Mapping[str, Any] | None = None
+) -> RenderableType:
+    """The terminal YouTube list: number, full title, duration and cache state."""
+    from rich.console import Group
+    from rich.text import Text
+
+    from .render import ActionLine, Column, DataTable, empty_state, literal
+
+    if not records:
+        return empty_state(EMPTY_MESSAGE, EMPTY_ACTIONS)
+    columns = [
+        Column("#", justify="right"),
+        Column("Title"),
+        Column("Duration", justify="right"),
+        Column("Cache"),
+        Column("Played"),
+        Column("Artist", priority=1),
+        Column("URL", priority=2),
+    ]
+    rows = [
+        [
+            record.get("index"),
+            record.get("title") or "Unknown",
+            format_duration(record.get("duration")),
+            cache_label(record),
+            format_played(record.get("timestamp")),
+            record.get("artist") or "",
+            record.get("url") or "",
+        ]
+        for record in records
+    ]
+    count = (stats or {}).get("count")
+    return Group(
+        literal("YouTube replay history", "title"),
+        DataTable(columns, rows, title_columns=(0, 1)),
+        Text(),
+        literal(_stats_line(stats or {}, count if isinstance(count, int) else len(rows)), "hint"),
+        ActionLine(LIST_ACTIONS),
+    )
+
+
+def emit_youtube_list(response: Mapping[str, Any]) -> None:
+    """Write the YouTube list as JSON, plain records or the terminal table."""
+    from .output import echo_err, emit_list, is_json
+    from .style import get_caps, make_console
+
+    records = [youtube_record(track) for track in response.get("tracks") or []]
+    if is_json() or not get_caps().is_tty:
+        emit_list(records)
+        if not records and not is_json():
+            echo_err(f"{EMPTY_MESSAGE} Play a YouTube URL to add it: {EMPTY_ACTIONS[0][0]}")
+        return
+    make_console().print(build_youtube_list(records, response.get("stats") or {}))
+
+
+@supports_json
 @main.group("yt", cls=AliasedGroup, invoke_without_command=True)
 @click.pass_context
 def youtube_group(ctx):
@@ -33,6 +174,7 @@ def youtube_group(ctx):
         ctx.invoke(youtube_cached)
 
 
+@supports_json
 @youtube_group.command("list")
 def youtube_cached():
     """List cached YouTube tracks (the default)."""
@@ -45,29 +187,7 @@ def youtube_cached():
             click.echo(f"Error: {response['error']}", err=True)
             sys.exit(1)
 
-        tracks = response.get("tracks", [])
-        stats = response.get("stats", {})
-
-        if not tracks:
-            click.echo("No YouTube history yet.")
-            click.echo("Play a YouTube URL to add it to history:")
-            click.echo("  mc play 'https://youtube.com/watch?v=...'")
-            return
-
-        click.echo("YouTube replay history:\n")
-        for track in tracks:
-            idx = track.get("index", "?")
-            title = track.get("title", "Unknown")[:45]
-            if len(track.get("title", "")) > 45:
-                title += "..."
-            duration = track.get("duration")
-            dur_str = f"{int(duration // 60)}:{int(duration % 60):02d}" if duration else "?"
-            cached = " [cached]" if track.get("file_exists") else ""
-
-            click.echo(f"  {idx:2}. {title} ({dur_str}){cached}")
-
-        click.echo(f"\nTotal: {stats.get('count', 0)} track(s)")
-        click.echo("Replay with: mc yt play <number>")
+        emit_youtube_list(response)
 
     except ConnectionError as e:
         click.echo(f"Error: {e}", err=True)
@@ -87,8 +207,8 @@ def youtube_play(number):
             click.echo(f"Error: {response['error']}", err=True)
             sys.exit(1)
 
-        track = response.get("track", {})
-        title = track.get("title", "Unknown")
+        track = response.get("track") or {}
+        title = track.get("title") or "Unknown"
         click.echo(f"{icon(chr(0x25B6))} Playing: {title}")
 
     except ConnectionError as e:
@@ -112,10 +232,11 @@ def youtube_remove(number):
                 click.echo("No YouTube history to remove.", err=True)
             else:
                 click.echo(f"Invalid number. Choose between 1 and {len(tracks)}.", err=True)
+                click.echo(LIST_HINT, err=True)
             sys.exit(1)
 
-        title = track.get("title", "Unknown")
-        click.echo(f"Track #{number}: {title}")
+        title = track.get("title") or "Unknown"
+        click.echo(f"Track #{number}: {title}", err=True)
 
         if not click.confirm("Remove this entry?", default=False, err=True):
             click.echo("Cancelled.", err=True)
@@ -148,7 +269,7 @@ def youtube_clear():
             click.echo("History is already empty.")
             return
 
-        click.echo(f"This will remove {count} YouTube history entry(s).")
+        click.echo(f"This will remove {count} YouTube history entry(s).", err=True)
 
         if not click.confirm("Clear entire YouTube history?", default=False, err=True):
             click.echo("Cancelled.", err=True)
