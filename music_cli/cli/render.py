@@ -222,7 +222,7 @@ class Meter:
             yield label  # its own (wrapped) line; the bar goes below
             label, label_w = None, 0
         bar_w = min(self.max_bar, width - label_w - 1 - value_w)
-        line = Text(no_wrap=True, overflow="fold")
+        line = Text(overflow="fold")  # an oversized value wraps, never cut
         if label is not None:
             line.append_text(label)
             line.append(" ")

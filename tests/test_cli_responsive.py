@@ -283,6 +283,12 @@ class TestMeter:
         assert out[-1].endswith("50%")
         assert squash("A very long track title for a narrow meter") in flat(out[:-1])
 
+    def test_oversized_value_text_wraps_instead_of_being_cut(self) -> None:
+        value = "1234567890" * 3
+        out = lines(Meter(50, value_text=value), 24)
+        assert flat(out) == value
+        assert all(cell_len(line) <= 24 for line in out)
+
     def test_no_room_for_a_bar_still_shows_the_number(self) -> None:
         assert lines(Meter(50, max_bar=0), 24) == [" 50%"]
 
