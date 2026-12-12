@@ -2,9 +2,10 @@
 
 Read-only facades over :mod:`music_cli.studio.trace`:
 
-- ``mc studio plan <project>`` — pretty-print ``dist/<project>/plan.yaml``
-- ``mc studio trace <project>`` — render ``dist/<project>/trace.jsonl`` as a
-  human-readable table
+- ``mc studio plan <project>`` — print ``dist/<project>/plan.yaml`` verbatim
+  (the parsed plan as an object with ``--format json``)
+- ``mc studio trace <project>`` — show ``dist/<project>/trace.jsonl`` as a
+  responsive table, tab-separated records on a pipe, or a JSON array
 
 Build entry point (issue #139, task P3.3):
 
@@ -13,6 +14,8 @@ Build entry point (issue #139, task P3.3):
 
 The build itself is driven by :class:`music_cli.studio.build.BuildService`;
 these commands let a user inspect the on-disk project layout afterwards.
+Output for doctor, plan, trace, build and revise is rendered by
+:mod:`music_cli.cli.studio_view` (#198).
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from ..studio.doctor import run_doctor
 from ..studio.taste import from_playlist as _from_playlist
 from ..studio.trace import DEFAULT_DIST_DIR
 from .app import main
-from .common import AliasedGroup
+from .common import AliasedGroup, supports_json
 
 
 def _resolve_project(project: str, dist_dir: str) -> Path:
@@ -43,6 +46,7 @@ def studio_group() -> None:
     """Creative-compiler build pipeline (`mc studio`)."""
 
 
+@supports_json
 @studio_group.command("doctor")
 @click.option(
     "--dist-dir",
@@ -52,15 +56,15 @@ def studio_group() -> None:
 )
 def studio_doctor(dist_dir: str) -> None:
     """Check dependencies and the output directory for an audio build."""
+    from .studio_view import doctor_records, emit_doctor
+
     results = run_doctor(dist_dir)
-    for check in results:
-        click.echo(f"{check.status}: {check.name}: {check.message}")
-        if check.status != "OK" and check.fix:
-            click.echo(f"  fix: {check.fix}", err=True)
+    emit_doctor(doctor_records(results))
     if any(check.status == "FAIL" for check in results):
         raise click.exceptions.Exit(1)
 
 
+@supports_json
 @studio_group.command("plan")
 @click.argument("project")
 @click.option(
@@ -70,16 +74,19 @@ def studio_doctor(dist_dir: str) -> None:
     help="Directory holding build projects.",
 )
 def studio_plan(project: str, dist_dir: str) -> None:
-    """Pretty-print plan.yaml for PROJECT."""
+    """Print plan.yaml for PROJECT (parsed plan with --format json)."""
+    from .studio_view import emit_plan
+
     proj = _resolve_project(project, dist_dir)
     plan_file = proj / _trace.PLAN_FILENAME
     if not plan_file.exists():
         raise click.ClickException(
             f"no plan at {plan_file} (run a build before generating the project)"
         )
-    click.echo(_trace.dump_plan_yaml(_trace.load_plan_yaml(plan_file)), nl=False)
+    emit_plan(plan_file)
 
 
+@supports_json
 @studio_group.command("trace")
 @click.argument("project")
 @click.option(
@@ -89,16 +96,19 @@ def studio_plan(project: str, dist_dir: str) -> None:
     help="Directory holding build projects.",
 )
 def studio_trace(project: str, dist_dir: str) -> None:
-    """Render the trace.jsonl decision log for PROJECT as a table."""
+    """Show the trace.jsonl decision log for PROJECT."""
+    from .studio_view import emit_trace
+
     proj = _resolve_project(project, dist_dir)
     trace_file = proj / _trace.TRACE_FILENAME
     if not trace_file.exists():
         raise click.ClickException(
             f"no trace at {trace_file} (run a build before inspecting the project)"
         )
-    click.echo(_trace.render_trace_table(_trace.load_trace(trace_file)))
+    emit_trace(_trace.load_trace(trace_file), project)
 
 
+@supports_json
 @studio_group.command("build")
 @click.argument("brief", type=click.Path(exists=True, dir_okay=False))
 @click.option(
@@ -149,6 +159,8 @@ def studio_build(
     from_playlist: str | None,
 ) -> None:
     """Run the build for the YAML BRIEF file."""
+    from .studio_view import emit_build_summary
+
     if resume and force:
         raise click.UsageError("--resume and --force cannot be used together")
 
@@ -192,13 +204,10 @@ def studio_build(
         else:
             hint = ""
         raise click.ClickException(f"{exc}{hint}") from exc
-    click.echo(
-        f"build ok: project={result.project_dir.name} "
-        f"plan={result.plan.get('plan_id')} "
-        f"premiere={result.premiere_mp4 or result.premiere_wav}"
-    )
+    emit_build_summary(result)
 
 
+@supports_json
 @studio_group.command("revise")
 @click.argument("project")
 @click.argument("intent")
@@ -219,16 +228,12 @@ def studio_revise(project: str, intent: str, dist_dir: str) -> None:
 
         mc studio revise my-project "Change the final scene to dawn"
     """
+    from .studio_view import emit_build_summary
+
     service = BuildService(dist_dir=dist_dir)
     try:
         result = service.revise(project, intent)
     except BuildError as exc:
         hint = f" Check the plan at `mc studio plan {project}`."
         raise click.ClickException(f"{exc}{hint}") from exc
-    changed = "regenerated" if result.regenerated else "no nodes changed"
-    click.echo(
-        f"revise ok: project={result.project_dir.name} "
-        f"plan={result.plan.get('plan_id')} "
-        f"premiere={result.premiere_mp4 or result.premiere_wav} "
-        f"({changed})"
-    )
+    emit_build_summary(result, action="revise", intent=intent)

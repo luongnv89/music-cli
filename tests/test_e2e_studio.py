@@ -373,8 +373,11 @@ class TestBuildHappyPath:
             )
 
         assert result.exit_code == 0, result.output
-        output_lower = result.output.lower()
-        assert "build ok" in output_lower or "premiere" in output_lower
+        summary = dict(line.split("\t", 1) for line in result.stdout.splitlines())
+        assert summary["project"] == "e2e-test"
+        assert summary["plan_id"] == "plan-e2e-001"
+        assert summary["plan_path"].endswith("plan.yaml")
+        assert summary["output"].endswith("premiere.mp4")
 
 
 # ===========================================================================
@@ -805,13 +808,16 @@ class TestDoctorCommand:
         ), f"Doctor output missing check names:\n{result.output}"
 
     def test_doctor_with_fix_messages(self, runner: CliRunner, tmp_path: Path) -> None:
-        """Doctor should show 'fix:' lines for failed/warned checks."""
+        """Every check that is not OK should carry a recovery hint."""
         tmp = tmp_path / "e2e-studio-doctor-fix"
         tmp.mkdir(parents=True, exist_ok=True)
         result = runner.invoke(main, ["studio", "doctor", "--dist-dir", str(tmp)])
-        # If there are warnings/failures, fix hints should be present
-        if "FAIL" in result.output or "WARN" in result.output:
-            assert "fix:" in result.output.lower() or "install" in result.output.lower()
+        assert result.exit_code in (0, 1), result.output
+        for line in result.stdout.splitlines():
+            check, status, _message, fix = line.split("\t")
+            assert status in ("ok", "warn", "fail"), line
+            if status != "ok":
+                assert fix, f"{check} has no recovery hint"
 
 
 # ===========================================================================

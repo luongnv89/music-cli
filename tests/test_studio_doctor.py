@@ -50,7 +50,7 @@ def test_doctor_command_returns_failure_for_failed_check(monkeypatch):
     )
     result = CliRunner().invoke(main, ["studio", "doctor"])
     assert result.exit_code == 1
-    assert "FAIL: gmi key: missing" in result.output
+    assert result.stdout.splitlines() == ["gmi key\tfail\tmissing\tset it"]
 
 
 def test_doctor_command_returns_zero_when_checks_are_ok(monkeypatch, tmp_path):
@@ -60,7 +60,7 @@ def test_doctor_command_returns_zero_when_checks_are_ok(monkeypatch, tmp_path):
     )
     result = CliRunner().invoke(main, ["studio", "doctor", "--dist-dir", str(tmp_path)])
     assert result.exit_code == 0
-    assert "OK: ffmpeg: installed" in result.output
+    assert result.stdout.splitlines() == ["ffmpeg\tok\tinstalled\t"]
 
 
 # -- new checks -----------------------------------------------------------

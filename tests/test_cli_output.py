@@ -282,7 +282,6 @@ UNSUPPORTED = [
     ["cloud", "key", "get", "openai"],
     ["cloud", "key", "set", "openai"],
     ["cloud", "key", "delete", "openai"],
-    ["studio", "doctor"],
     ["update-radios"],
 ]
 

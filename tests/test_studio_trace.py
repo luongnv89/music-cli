@@ -241,6 +241,8 @@ class TestStudioCli:
             main, ["studio", "trace", "neon-rain", "--dist-dir", str(tmp_path / "dist")]
         )
         assert result.exit_code == 0, result.output
-        assert "step" in result.output
-        assert "plan" in result.output
-        assert "payload_hash" in result.output
+        (record,) = load_trace(tmp_path / "dist" / "neon-rain" / TRACE_FILENAME)
+        fields = result.stdout.rstrip("\n").split("\t")
+        assert fields[:2] == [record["ts"], "plan"]
+        assert fields[5] == record["payload_hash"]
+        assert len(fields[5]) == 64  # never shortened
