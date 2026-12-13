@@ -118,8 +118,8 @@ Needs `pip install 'coder-music-cli[gmi]'`, FFmpeg/ffprobe and a GMI Cloud API k
 |---------|-------------|
 | `mc cloud key set <provider>` | Store an API key in the OS keyring (`gmi`, `openrouter`) |
 | `mc cloud key get\|delete <provider>` | Read back or remove a stored key |
-| `mc cloud key list` | List providers with stored keys |
-| `mc cloud ping [provider]` | Check that providers are reachable (exits 1 on failure) |
+| `mc cloud key list` | List every supported provider with whether a key is stored (`gmi<TAB>true` on a pipe); key values are never shown |
+| `mc cloud ping [provider]` | Check that providers are reachable: one record per provider (`provider`, `status`, `model`, `latency_s`, `error`) on stdout; exits 1 when any is unreachable or has no key |
 | `mc cloud smoke` | One real call per free MiniMax model; outputs under `dist/_smoke/` |
 | `mc studio doctor` | Preflight check with a fix hint for anything missing |
 | `mc studio build <brief.yaml>` | Build a mixed, captioned `dist/<project>/premiere.mp4` (see `examples/neon-rain.yaml`) |
@@ -128,8 +128,8 @@ Needs `pip install 'coder-music-cli[gmi]'`, FFmpeg/ffprobe and a GMI Cloud API k
 | `mc studio build ... --from-playlist <file.m3u>` | Seed the plan with abstract taste traits (tempo, key, loudness) |
 | `mc studio build ... --resume` / `--force` | Resume a failed build / start over with a fresh plan |
 | `mc studio revise <project> "<intent>"` | Regenerate only the parts the change affects |
-| `mc studio plan <project>` | Print the stored `plan.yaml` as is (`--format json` for the parsed plan) |
-| `mc studio trace <project>` | Show the build trace as a responsive table (`--format json` for the full records) |
+| `mc studio plan <project>` | Print the stored `plan.yaml` as is (`mc --format json studio plan <project>` for the parsed plan) |
+| `mc studio trace <project>` | Show the build trace as a responsive table (`mc --format json studio trace <project>` for the full records) |
 
 ### YouTube Replay History
 
@@ -511,5 +511,5 @@ verify real inference.
 - **Aliases**: `alias mplay='mc play'`
 - **Focus**: `mc play -M focus` is the fastest way into a coding session
 - **History grep**: `grep focus ~/.config/music-cli/history.jsonl`
-- **Suppress color/symbols**: `mc --no-color status` or set `NO_COLOR=1` (`music_cli/cli/app.py`); both also swap emoji symbols for plain text fallbacks (`music_cli/cli/common.py`)
-- **Output format**: `mc --format text|json <command>` (default `text`). Commands not yet migrated to structured output reject `--format json` with a usage error (exit 2) and print nothing on stdout. Prompts and diagnostics go to stderr, so stdout stays clean for pipes
+- **Suppress color/symbols**: `mc --no-color status` or set `NO_COLOR=1`; both turn colour off and switch symbols, meters and frames to ASCII. `FORCE_COLOR=0` turns colour off but keeps Unicode. See *Colour, Symbols & Layout* in the [README](../README.md) for the full precedence and the responsive layouts
+- **Output format**: `mc --format text|json <command>` (default `text`). Commands without structured output (`play`, `mood`, `radio`, `ai play`, `ai model`, `history play`, `yt play/remove/clear`, `cloud key set/get/delete`, …) reject `--format json` with a usage error (exit 2) and print nothing on stdout. Prompts and diagnostics go to stderr, and a pipe gets tab-separated records, so stdout stays clean for scripts. See *Output Formats & Scripting* in the [README](../README.md) for the JSON and pipe contracts and how to migrate scripts that parsed the old display text
