@@ -12,6 +12,7 @@ import io
 import json
 import logging
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -154,6 +155,50 @@ class TestFormatPrecedence:
         result = run("--format", "json", "mood", MC_FORMAT="text")
         assert result.exit_code == 2
         assert result.stdout == ""
+
+
+def help_default(result: Result) -> str:
+    """The default `mc --help` shows for --format."""
+    assert result.exit_code == 0, result.output
+    match = re.search(r"--format \[text\|json\].*?\[default: (\w+)\]", result.stdout, re.S)
+    assert match, result.stdout
+    return match.group(1)
+
+
+class TestHelpShowsEffectiveFormat:
+    """#229: `mc --help` names the format a command without --format uses."""
+
+    def test_text_when_nothing_is_set(self, home: Path) -> None:
+        assert help_default(run("--help")) == "text"
+
+    def test_saved_format(self, home: Path) -> None:
+        save(format="json")
+        assert help_default(run("--help")) == "json"
+
+    def test_env_format(self, home: Path) -> None:
+        assert help_default(run("--help", MC_FORMAT="json")) == "json"
+
+    def test_env_beats_saved(self, home: Path) -> None:
+        save(format="json")
+        assert help_default(run("--help", MC_FORMAT="text")) == "text"
+
+    def test_invalid_env_falls_through_to_saved(self, home: Path) -> None:
+        save(format="json")
+        result = run("--help", MC_FORMAT="xml")
+        assert help_default(result) == "json"
+        assert "ignoring MC_FORMAT='xml'" in result.stderr
+
+    def test_broken_config_keeps_help_working(self, home: Path) -> None:
+        config_module.get_config().config_file.write_text("[display\nformat =")
+        assert help_default(run("--help")) == "text"
+
+    def test_help_leaves_the_option_default_alone(self, home: Path) -> None:
+        save(format="json")
+        assert help_default(run("--help")) == "json"
+        (option,) = (p for p in main.params if p.name == "output_format")
+        assert option.default == "text"
+        assert is_text(run("--format", "text", "config"))
+        assert is_json(run("config"))
 
 
 class TestThemePrecedence:

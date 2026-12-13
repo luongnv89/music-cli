@@ -47,6 +47,29 @@ def _env_choice(name: str, choices: tuple[str, ...]) -> str | None:
     return None
 
 
+def _implicit_format(prefs: dict) -> str:
+    """The format used when --format is not given: MC_FORMAT, then the saved one."""
+    return _env_choice("MC_FORMAT", OUTPUT_FORMATS) or prefs["format"]
+
+
+class _FormatOption(click.Option):
+    """The root --format option, whose help shows the default that applies.
+
+    The option's own default stays text, so main() still sees an omitted
+    --format as DEFAULT and applies MC_FORMAT and the saved format itself.
+    """
+
+    def get_help_record(self, ctx: click.Context) -> tuple[str, str]:
+        # #229: help is rendered before main() runs, so resolve the effective
+        # default here; swapping it back keeps parsing unaffected.
+        option_default = self.default
+        self.default = _implicit_format(_saved_display_preferences())
+        try:
+            return super().get_help_record(ctx)
+        finally:
+            self.default = option_default
+
+
 def _check_for_updates_once() -> None:
     """Check for updates only once per CLI session."""
     global _update_checked
@@ -105,6 +128,7 @@ ROOT_HELP_EXAMPLES = (
 @click.option(
     "--format",
     "output_format",
+    cls=_FormatOption,
     type=click.Choice(OUTPUT_FORMATS, case_sensitive=False),
     default=DEFAULT_OUTPUT_FORMAT,
     show_default=True,
@@ -134,7 +158,7 @@ def main(ctx, no_color, output_format):
     format_source = ctx.get_parameter_source("output_format")
     format_implicit = getattr(format_source, "name", None) == "DEFAULT"
     if format_implicit:
-        output_format = _env_choice("MC_FORMAT", OUTPUT_FORMATS) or prefs["format"]
+        output_format = _implicit_format(prefs)
     ctx.obj["output_format"] = output_format
     # A json from MC_FORMAT or config.toml is a preference, not a request:
     # commands without JSON support fall back to text instead of rejecting it
