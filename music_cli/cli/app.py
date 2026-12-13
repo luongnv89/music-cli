@@ -4,7 +4,6 @@ import logging
 import os
 
 import click
-from click.core import ParameterSource
 
 from .. import __version__
 from ..config import get_config
@@ -108,7 +107,10 @@ def main(ctx, no_color, output_format):
     # Task 3.2: NO_COLOR support (https://no-color.org/)
     ctx.obj["no_color"] = no_color or os.environ.get("NO_COLOR", "") != "" or saved_no_color
     # Task 1.3 (#189): commands read it through common.get_output_format()
-    format_saved = ctx.get_parameter_source("output_format") is ParameterSource.DEFAULT
+    # Compared by name: the types-click stubs CI type-checks against predate
+    # click 8's ParameterSource, so importing it fails mypy there.
+    format_source = ctx.get_parameter_source("output_format")
+    format_saved = getattr(format_source, "name", None) == "DEFAULT"
     if format_saved:
         output_format = prefs["format"]
     ctx.obj["output_format"] = output_format
