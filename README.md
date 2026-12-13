@@ -240,7 +240,7 @@ mc next / mc n              # next track
 mc vol [0-100]              # get/set volume
 mc status / mc st           # player dashboard (--quote adds a quote)
 
-mc radio                    # list stations
+mc radio / mc radio list    # list stations by category
 mc radio play N             # play station #N
 mc radio add                # add station
 mc radio remove N           # remove station
@@ -272,7 +272,10 @@ mc studio build BRIEF.yaml  # brief -> dist/<project>/premiere.mp4 (--resume, --
 mc studio revise P "INTENT" # regenerate only the parts the change affects
 mc studio plan P / trace P  # show a project's plan / build trace
 
-mc daemon start|stop|status # manage daemon
+mc daemon start|stop|restart|status # manage daemon
+
+mc --format json status     # one JSON document for scripts (see Output Formats)
+mc --no-color status        # no colour, ASCII symbols (see Colour, Symbols & Layout)
 ```
 
 > **API key requirement:** The GMI Cloud key must be authorized for the **audio queue endpoint**
@@ -286,7 +289,9 @@ mc daemon start|stop|status # manage daemon
 
 > **Note:** `music-cli` still works as the full command name for all commands.
 
-Use `-h` or `--help` at any level for details (e.g. `mc -h`, `mc play -h`, `mc radio -h`). `mc -h` lists the commands by purpose (Playback, Discover, Create, System) with a few starter examples, and help wraps to your terminal width.
+Use `-h` or `--help` at any level for details (e.g. `mc -h`, `mc play -h`, `mc radio -h`). `mc -h` lists the commands by purpose (Playback, Discover, Create, System) with a few starter examples, and help wraps to your terminal width (at most 80 columns).
+
+`--format` and `--no-color` are options of `mc` itself, so they go before the command: `mc --format json status`, not `mc status --format json`.
 
 </details>
 
@@ -560,15 +565,16 @@ Jazz FM|https://streams.example.com/jazz.mp3
 </details>
 
 <details>
-<summary><strong>Status & Quotes</strong></summary>
+<summary><strong>Playback Dashboard</strong></summary>
 
-`mc` and `mc status` show the same player dashboard: the playback state first, then the track (and artist when known), the source, a volume meter, the mood, the time context and auto-play. When nothing is playing it suggests what to run next. There is no progress bar, because the player does not report a playback position.
+`mc` and `mc status` (alias `mc st`) show the same player dashboard: the playback state first, then the track (and artist when known), the source, a volume meter, the mood, the time context and auto-play. Only what the daemon reports is shown, so there is no progress bar: the player does not report a playback position.
 
-```bash
+```text
 $ mc status
 ╭─┤ Now playing ├──────────────────────────────────────────╮
 │ ▶ Playing                                                │
 │ Groove Salad                                             │
+│ by SomaFM                                                │
 │                                                          │
 │ Volume     ████████████████████████████████░░░░░░░░  80% │
 │ Source                                             radio │
@@ -579,7 +585,218 @@ $ mc status
 ╰──────────────────────────────────────────────────────────╯
 ```
 
-Add a random music quote with `mc status --quote`. `mc --format json status` prints the same data as one JSON object; piped to another program, `mc status` prints `key<TAB>value` records. The version is `mc --version`.
+The state can be playing, paused, stopped, loading or error. When paused, the dashboard suggests what to run next under the panel:
+
+```text
+╰──────────────────────────────────────────────────────────╯
+→ mc resume (carry on)   → mc stop
+```
+
+When nothing is playing, it says so and offers ways to start:
+
+```text
+$ mc status
+╭─┤ Now playing ├──────────────────────────────────────────────────────────────╮
+│ ⏹ Stopped                                                                    │
+│ Nothing is playing.                                                          │
+│                                                                              │
+│ Volume                         ██████████████░░░░░░░░░░░░░░░░░░░░░░░░░░  35% │
+│ Context                                                      night / weekend │
+│ Auto-play                                                                off │
+╰──────────────────────────────────────────────────────────────────────────────╯
+→ mc play (radio for the time of day)   → mc play -M focus (music for a mood)
+→ mc radio list (browse stations)
+```
+
+The playback controls confirm on one line with the track when the daemon reports one, and `mc vol` shows a meter:
+
+```text
+$ mc pause
+⏸ Paused: Groove Salad [radio]
+$ mc vol
+Volume ████████████████████████████████░░░░░░░░  80%
+```
+
+Add a random music quote with `mc status --quote`. The version is `mc --version` (the dashboard no longer prints the version or GitHub lines). To read the dashboard from a script, use `mc --format json status` or a pipe; see **Output Formats & Scripting**.
+
+</details>
+
+<details>
+<summary><strong>Output Formats &amp; Scripting</strong></summary>
+
+Every command picks its output from where stdout goes and from the global `--format text|json` option (default `text`):
+
+| Where stdout goes | What you get |
+|---|---|
+| A terminal | Panels, tables and meters that fit the terminal width (see **Colour, Symbols & Layout**) |
+| A pipe or a file | Plain text with no colour and no frames. Structured results become tab-separated records, one per line, whatever the width |
+| `mc --format json <command>` | One JSON document on stdout |
+
+**Streams.** stdout carries only results. Prompts and confirmations, errors and hints, and the elapsed-time line of long operations go to stderr. Empty-list messages go to stderr when stdout is not a terminal. The elapsed-time line appears only on an interactive stderr, after two seconds, and is erased when the operation ends. So `mc ... > out.txt` holds only data.
+
+**Exit codes.**
+
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | The daemon, a remote service or the machine could not do it (daemon not reachable, `mc next` without auto-play, a provider `mc cloud ping` cannot reach or has no key for, a failed `mc studio doctor` check) |
+| `2` | Invalid input: an out-of-range number, an unknown model, a bad option, or `--format json` on a command that does not support it |
+
+A failure writes nothing to stdout. On stderr, a pipe or file gets `Error: <message>` followed by any recovery hint, each line whole for `grep`; a terminal gets the same message with an error symbol and an indented hint.
+
+**JSON.** `--format json` writes strict, ASCII-only JSON (non-ASCII characters and control characters are `\u` escapes). A list is an array (`[]` when empty), and an action or a status is one object. Unknown values are `null`. Colour settings never change the JSON.
+
+These commands support `--format json`:
+
+| Commands | Result |
+|---|---|
+| `mc`, `mc status` | Object: `state`, `track` (`title`, `artist`, `source`, `source_type`, `duration`) or `null`, `volume`, `mood`, `auto_play`, `context` |
+| `mc stop`, `pause`, `resume`, `next` | Object: `action`, `status`, `track` |
+| `mc vol [N]` | Object: `{"volume": N}` |
+| `mc config` | Object of three groups: `configuration`, `library`, `runtime` |
+| `mc daemon start\|stop\|restart\|status` | Object: `action`, `result`, `pid` (plus `log` for start and restart, and `previous_pid` for restart) |
+| `mc history`, `mc history list` | Array of entries |
+| `mc yt`, `mc yt list` | Array of entries |
+| `mc ai`, `mc ai list` | Array of tracks: `index`, `prompt`, `model`, `duration`, `timestamp`, `file_exists`, `status` |
+| `mc cloud key list` | Array: `provider`, `stored` (key values are never shown) |
+| `mc cloud ping` | Array: `provider`, `status` (`reachable`, `unreachable` or `no_key`), `model`, `latency_s`, `error` |
+| `mc cloud smoke` | Object: `results`, `summary_path` |
+| `mc studio doctor`, `mc studio trace` | Array of checks or trace events |
+| `mc studio plan` | The parsed plan |
+| `mc studio build`, `mc studio revise` | Object: the build summary and result fields |
+
+Every other command (`play`, `mood`, every `radio` and `ai model` subcommand, `ai play/replay/remove`, `history play`, `yt play/remove/clear`, `cloud key set/get/delete`) rejects `--format json` with exit code `2` before it does anything or writes to stdout:
+
+```text
+$ mc --format json mood
+Usage: mc mood [OPTIONS] [MOOD_NAME]
+Try 'mc mood --help' for help.
+
+Error: 'mc mood' does not support --format json; use --format text.
+```
+
+**Tab-separated records.** On a pipe, commands that produce structured results write one record per line, with fields separated by a tab and no header row. Field order is fixed, but JSON is the better contract when you need field names. Inside a field:
+
+- a backslash is written `\\`, a tab `\t`, a newline `\n`, a carriage return `\r`, and other control characters `\xNN`, so a record never spans two lines;
+- `true`/`false` are booleans, and an empty field is a missing value (`null` in JSON);
+- lists and objects are written as JSON text.
+
+| Command on a pipe | Records |
+|---|---|
+| `mc`, `mc status` | `key<TAB>value`: `state`, `title`, `artist`, `source_type`, `source`, `volume`, `mood`, `time_period`, `day_type`, `auto_play` |
+| `mc config` | `group.key<TAB>value`, e.g. `configuration.config_file<TAB>/home/me/.config/music-cli/config.toml` |
+| `mc history`, `mc yt`, `mc ai list`, `mc ai model`, `mc cloud ping`, `mc cloud key list`, `mc cloud smoke`, `mc studio doctor`, `mc studio trace` | One record per entry |
+| `mc ai play`, `mc studio build`, `mc studio revise` | `key<TAB>value` summary |
+| `mc vol` | The bare number, e.g. `80` |
+| `mc stop`, `pause`, `resume`, `next` | One confirmation line, e.g. `⏸ Paused: Groove Salad [radio]` (use JSON to parse it) |
+| `mc radio list`, `mc mood`, `mc daemon` | Text for people: one full station name per line under its category, the mood list, a daemon status line (use JSON for `daemon`, or read `radios.txt` for stations) |
+
+Note that the JSON and piped status differ in shape: JSON nests `track` and `context`, and the pipe flattens them into `title`, `artist`, `source_type`, `source`, `time_period` and `day_type`.
+
+```bash
+# What is playing?
+mc --format json status | jq -r '.track.title // "nothing playing"'
+
+# The volume, without parsing a meter
+mc vol | cat                                    # 80
+mc status | awk -F'\t' '$1 == "volume" {print $2}'
+
+# Where is the config file?
+mc config | awk -F'\t' '$1 == "configuration.config_file" {print $2}'
+
+# Exit code 1 when any provider is unreachable or has no stored key
+mc --format json cloud ping > ping.json || echo "a provider is not ready"
+```
+
+**Migrating scripts that parsed the old display strings.** The redesign changed the text that people see, and a script that matched it with `grep` or `sed` will break. Switch to `--format json` (or the piped records above) instead of matching the new text, which is not a stable interface.
+
+| Command | Old display string | Now |
+|---|---|---|
+| `mc status` | `Status: ▶ playing`, `Track: <title> [<type>]`, `Volume: 80%`, `Mood: …`, `Context: …`, then a quote, `Version: …` and `GitHub: …` | Dashboard panel. Use `.state`, `.track.title`, `.track.source_type`, `.volume` from JSON, or the `state`/`title`/`volume` records. The quote needs `--quote`; the version is `mc --version` |
+| `mc vol` | `Volume: 80%` (and 80% when the daemon reported no volume) | A meter on a terminal, the bare number on a pipe, `{"volume": N}` in JSON. No invented 80% |
+| `mc stop/pause/resume/next` | `⏹ Stopped`, `⏸ Paused`, `▶ Resumed`, `⏭ Skipped to next track` | `⏸ Paused: <title> [<type>]` when the track is known; `{action, status, track}` in JSON. A failure the daemon reports, or an unreachable daemon, now exits `1` instead of `0` |
+| `mc config` | `Configuration files:` then `  Config:        <path>` lines | Grouped panels; `group.key<TAB>path` on a pipe; nested object in JSON |
+| `mc daemon status` | `Daemon is running (PID: N)` | Same line; `{action, result, pid}` in JSON |
+| `mc history` | `Recent playback history:` then `  1. [<time>] <title> (<type>)` | Table on a terminal, one record per entry on a pipe, array in JSON |
+| `mc yt` | `YouTube replay history:` then `  1. <title> (<m:ss>)` and `Total: …` | Same as `mc history`, plus the cache total on a terminal |
+| `mc ai list` | `AI-generated tracks:` then `  1. [<time>] <prompt> (<N>s) [<model>]` | Table with the full prompt; records or JSON with `index`, `prompt`, `model`, `duration`, `timestamp`, `file_exists`, `status` |
+| `mc ai play` | `composing...` on stdout, then `Playing: …`, `Model: …`, `Prompt: <first 60 chars>` | Elapsed time on stderr only; a result panel with the full prompt, `key<TAB>value` on a pipe |
+| `mc radio list` | Columns of names cut at 19 characters, `Total: N station(s)` | Every full name with its number; on a pipe one name per line by category. Read `radios.txt` (`name\|url`) for data |
+| `mc cloud key list` | `Stored cloud API keys:` then `  - gmi` | Every supported provider with a stored flag (`gmi<TAB>true`); JSON `provider`, `stored` |
+| `mc cloud ping` | `gmi: reachable (<model>, 0.42s)` on stdout, `gmi: unreachable (<error>)` on stderr | One record per provider on stdout: `provider`, `status`, `model`, `latency_s`, `error` (`latency_s` is empty/`null` without a key). Exit `1` on any failure, as before |
+| `mc studio doctor` | Recovery hints on stderr | One record per check on stdout: `check`, `status` (`ok`/`warn`/`fail`), `message`, `fix`. Exit `1` on any failed check, as before |
+| `mc studio trace` | Payload hashes cut to 12 characters | Full hashes; one record per event: `ts`, `step`, `model`, `node_id`, `latency_ms`, `payload_hash`, then any extra fields |
+| Errors | `Error: <message>` on stderr, exit `1` | Same text on a pipe. Invalid input (an out-of-range number, an unknown model) now exits `2` |
+
+Command names, hidden aliases, playback behaviour and confirmation prompts did not change.
+
+</details>
+
+<details>
+<summary><strong>Colour, Symbols &amp; Layout</strong></summary>
+
+**Colour.** `mc` decides the colour level for stdout and stderr separately. The first rule that applies wins:
+
+1. `--no-color` → no colour
+2. `NO_COLOR` set to any non-empty value ([no-color.org](https://no-color.org)) → no colour
+3. `FORCE_COLOR`: `0`, `false`, `no` or `off` → no colour; `1`, `2` or `3` → 16 colours, 256 colours or truecolor
+4. `TERM=dumb` → no colour
+5. The stream is not a terminal (a pipe or a file) → no colour
+6. Otherwise detected: `COLORTERM=truecolor` or `24bit` (or Windows Terminal) → truecolor; a `TERM` containing `256color` → 256 colours; anything else → 16 colours
+**Symbols.** Panels, meters and status badges use Unicode when the stream's encoding can show it. `--no-color` and `NO_COLOR` also switch to ASCII. `FORCE_COLOR=0`, `TERM=dumb` and pipes keep Unicode.
+
+| Unicode | ASCII |
+|---|---|
+| `▶` `⏸` `⏹` `⏭` | `[playing]` `[paused]` `[stopped]` `[skip]` (`[resumed]` for `mc resume`) |
+| `✓` `✗` `⚠` | `ok` `x` `[warning]` |
+| `→` `•` | `->` `*` |
+| Meter `████░░░░` | `####----` |
+| Rounded frame `╭─┤ Title ├─╮` | ASCII frame |
+
+**Width.** The layout width is a positive `COLUMNS`, else the terminal size, else 80, and never below 20. Help is wrapped to the width, up to 80 columns. When a help description would be narrower than 20 characters, it moves under its command or option.
+
+**Responsive layouts.** Panels and tables lay themselves out for the width:
+
+- **60 columns and wider:** a table keeps the most important columns that fit and names the others in a `Hidden at this width: …` line under it.
+- **Below 60 columns:** a table that does not fit becomes stacked records, one block per row, with every field kept.
+- **Below 30 columns:** panels drop their frames.
+
+Widths are counted in display cells, so a CJK character counts as two. Long values (titles, URLs, prompts, paths) wrap onto the next line and are never cut. Station names, titles and other user text are printed literally, with control characters shown as escapes such as `\x1b`.
+
+```text
+$ COLUMNS=40 mc status
+╭─┤ Now playing ├──────────────────────╮
+│ ▶ Playing                            │
+│ Groove Salad                         │
+│ by SomaFM                            │
+│                                      │
+│ Volume ███████████████████░░░░░  80% │
+│ Source                         radio │
+│ From                                 │
+│   https://ice1.somafm.com/groovesala │
+│   d-128-mp3                          │
+│ Mood                           focus │
+│ Context            morning / weekday │
+│ Auto-play                        off │
+╰──────────────────────────────────────╯
+
+$ COLUMNS=28 NO_COLOR=1 mc status
+Now playing
+[playing]
+Groove Salad
+by SomaFM
+
+Volume #############---  80%
+Source                 radio
+From
+  https://ice1.somafm.com/gr
+  oovesalad-128-mp3
+Mood                   focus
+Context    morning / weekday
+Auto-play                off
+```
+
+Width and colour change only the terminal view. Piped records and JSON are the same at every width and with every colour setting.
 
 </details>
 
