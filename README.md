@@ -714,7 +714,7 @@ mc --format json cloud ping > ping.json || echo "a provider is not ready"
 |---|---|---|
 | `mc status` | `Status: ▶ playing`, `Track: <title> [<type>]`, `Volume: 80%`, `Mood: …`, `Context: …`, then a quote, `Version: …` and `GitHub: …` | Dashboard panel. Use `.state`, `.track.title`, `.track.source_type`, `.volume` from JSON, or the `state`/`title`/`volume` records. The quote needs `--quote`; the version is `mc --version` |
 | `mc vol` | `Volume: 80%` (and 80% when the daemon reported no volume) | A meter on a terminal, the bare number on a pipe, `{"volume": N}` in JSON. No invented 80% |
-| `mc stop/pause/resume/next` | `⏹ Stopped`, `⏸ Paused`, `▶ Resumed`, `⏭ Skipped to next track` | `⏸ Paused: <title> [<type>]` when the track is known; `{action, status, track}` in JSON. A failure the daemon reports, or an unreachable daemon, now exits `1` instead of `0` |
+| `mc stop/pause/resume/next` | `⏹ Stopped`, `⏸ Paused`, `▶ Resumed`, `⏭ Skipped to next track` | `⏸ Paused: <title> [<type>]` when the track is known; `{action, status, track}` in JSON. A failure the daemon reports (e.g. `mc next` without auto-play) now exits `1` instead of `0`; an unreachable daemon already exited `1` and still does |
 | `mc config` | `Configuration files:` then `  Config:        <path>` lines | Grouped panels; `group.key<TAB>path` on a pipe; nested object in JSON |
 | `mc daemon status` | `Daemon is running (PID: N)` | Same line; `{action, result, pid}` in JSON |
 | `mc history` | `Recent playback history:` then `  1. [<time>] <title> (<type>)` | Table on a terminal, one record per entry on a pipe, array in JSON |
@@ -724,7 +724,7 @@ mc --format json cloud ping > ping.json || echo "a provider is not ready"
 | `mc radio list` | Columns of names cut at 19 characters, `Total: N station(s)` | Every full name with its number; on a pipe one name per line by category. Read `radios.txt` (`name\|url`) for data |
 | `mc cloud key list` | `Stored cloud API keys:` then `  - gmi` | Every supported provider with a stored flag (`gmi<TAB>true`); JSON `provider`, `stored` |
 | `mc cloud ping` | `gmi: reachable (<model>, 0.42s)` on stdout, `gmi: unreachable (<error>)` on stderr | One record per provider on stdout: `provider`, `status`, `model`, `latency_s`, `error` (`latency_s` is empty/`null` without a key). Exit `1` on any failure, as before |
-| `mc studio doctor` | Recovery hints on stderr | One record per check on stdout: `check`, `status` (`ok`/`warn`/`fail`), `message`, `fix`. Exit `1` on any failed check, as before |
+| `mc studio doctor` | `OK: <check>: <message>` (also `WARN: …`, `FAIL: …`) on stdout, with `  fix: <hint>` on stderr for non-OK checks | One record per check on stdout: `check`, `status` (`ok`/`warn`/`fail`), `message`, `fix`. The status is now lowercase. Exit `1` on any failed check, as before |
 | `mc studio trace` | Payload hashes cut to 12 characters | Full hashes; one record per event: `ts`, `step`, `model`, `node_id`, `latency_ms`, `payload_hash`, then any extra fields |
 | Errors | `Error: <message>` on stderr, exit `1` | Same text on a pipe. Invalid input (an out-of-range number, an unknown model) now exits `2` |
 
@@ -743,6 +743,7 @@ Command names, hidden aliases, playback behaviour and confirmation prompts did n
 4. `TERM=dumb` → no colour
 5. The stream is not a terminal (a pipe or a file) → no colour
 6. Otherwise detected: `COLORTERM=truecolor` or `24bit` (or Windows Terminal) → truecolor; a `TERM` containing `256color` → 256 colours; anything else → 16 colours
+
 **Symbols.** Panels, meters and status badges use Unicode when the stream's encoding can show it. `--no-color` and `NO_COLOR` also switch to ASCII. `FORCE_COLOR=0`, `TERM=dumb` and pipes keep Unicode.
 
 | Unicode | ASCII |
