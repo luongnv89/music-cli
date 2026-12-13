@@ -27,6 +27,13 @@ or ``FORCE_COLOR=0`` keeps Unicode; only ``--no-color`` and ``NO_COLOR`` also
 select ASCII, the contract ``--no-color`` has always had, and so does a saved
 ``no_color`` unless ``FORCE_COLOR`` is set. Width is a positive
 integer ``COLUMNS``, else the stream's terminal size, else 80, never below 20.
+
+The theme (#204) picks the colours of the style roles from THEMES: the root
+command's resolved ``obj["theme"]`` (``MC_THEME``, then config.toml's saved
+``theme``, then ``default``), else ``MC_THEME`` outside a ``mc`` invocation.
+It applies below the colour tier: it never adds colour to a mono stream, never
+changes the glyphs and never touches JSON or piped records, so ``--no-color``
+and ``NO_COLOR`` still beat any theme.
 """
 
 from __future__ import annotations
@@ -103,6 +110,16 @@ THEME = Theme(
     inherit=False,
 )
 
+# THEME without hues, for clashing palettes: bold/dim stay, colours go, and
+# meters use their roles instead of the truecolor gradient (meter_style).
+MONO_THEME = Theme({n: s.without_color for n, s in THEME.styles.items()}, inherit=False)
+
+# #204: the closed theme vocabulary MC_THEME and config.toml's [display] theme
+# accept (config.DISPLAY_THEMES lists the same names).
+THEME_ENV = "MC_THEME"
+DEFAULT_THEME = "default"
+THEMES: dict[str, Theme] = {DEFAULT_THEME: THEME, "mono": MONO_THEME}
+
 # name -> (unicode, ascii). Status glyphs that common.icon() already maps take
 # its word labels, so --no-color output stays readable and unchanged.
 GLYPHS: dict[str, tuple[str, str]] = {
@@ -163,6 +180,24 @@ def _context_saved_no_color() -> bool:
         return False
     obj = ctx.find_root().obj
     return isinstance(obj, dict) and obj.get("saved_no_color") is True
+
+
+def active_theme_name(env: Mapping[str, str] | None = None) -> str:
+    """The theme in force: the root command's resolved one, else MC_THEME.
+
+    Outside a ``mc`` invocation (or before the root command resolved it) a
+    valid ``MC_THEME`` in *env* (default os.environ) applies; anything else
+    gives the default theme.
+    """
+    ctx = click.get_current_context(silent=True)
+    if ctx is not None:
+        obj = ctx.find_root().obj
+        if isinstance(obj, dict) and obj.get("theme") in THEMES:
+            return str(obj["theme"])
+    if env is None:
+        env = os.environ
+    value = env.get(THEME_ENV, "").strip().lower()
+    return value if value in THEMES else DEFAULT_THEME
 
 
 def _detected_tier(env: Mapping[str, str]) -> ColorTier:
@@ -282,9 +317,15 @@ def meter_role(percent: float) -> str:
     return "meter.low"
 
 
-def meter_style(percent: float, tier: ColorTier) -> str:
-    """A smooth green-yellow-red gradient on truecolor, else the meter role."""
-    if tier is not ColorTier.TRUECOLOR:
+def meter_style(percent: float, tier: ColorTier, theme: str | None = None) -> str:
+    """A smooth green-yellow-red gradient on truecolor, else the meter role.
+
+    Only the default theme paints the gradient; another theme (*theme*, else
+    the active one) styles meters through its own roles.
+    """
+    if theme is None:
+        theme = active_theme_name()
+    if tier is not ColorTier.TRUECOLOR or theme != DEFAULT_THEME:
         return meter_role(percent)
     fraction = min(100.0, max(0.0, percent)) / 100
     red = round(255 * min(1.0, fraction * 2))
@@ -310,13 +351,19 @@ def console_for_caps(
     *,
     height: int = DEFAULT_HEIGHT,
     legacy_windows: bool | None = None,
+    theme: str | None = None,
 ) -> StyledConsole:
-    """A themed console that renders exactly as *caps* describe."""
+    """A themed console that renders exactly as *caps* describe.
+
+    *theme* names an entry of THEMES; by default the active theme applies.
+    """
     mono = caps.color_tier is ColorTier.MONO
+    if theme is None:
+        theme = active_theme_name()
     return StyledConsole(
         caps,
         file=stream,
-        theme=THEME,
+        theme=THEMES.get(theme, THEME),
         color_system=_RICH_COLOR_SYSTEM[caps.color_tier],
         force_terminal=caps.is_tty or not mono,
         no_color=mono,
@@ -346,4 +393,6 @@ def make_console(
     if stream is None:
         stream = sys.stderr if err else sys.stdout
     caps = resolve_caps(stream, env, no_color)
-    return console_for_caps(caps, stream, height=_terminal_height(stream))
+    return console_for_caps(
+        caps, stream, height=_terminal_height(stream), theme=active_theme_name(env)
+    )
