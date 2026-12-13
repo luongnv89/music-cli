@@ -23,6 +23,12 @@ logger = logging.getLogger(__name__)
 # the History class agree with youtube_history's 1000-entry bound.
 DEFAULT_HISTORY_MAX_ENTRIES = 1000
 
+# Display preferences (#203): the [display] table of config.toml. A missing
+# table or key means its default, so files written before it existed need no
+# migration. The command line still wins over a saved value.
+DISPLAY_FORMATS = ("text", "json")
+DEFAULT_DISPLAY_PREFERENCES: dict[str, Any] = {"format": "text", "no_color": False}
+
 
 def _recursive_mapping_merge(
     defaults: Mapping[str, Any], overrides: Mapping[str, Any]
@@ -58,6 +64,7 @@ class Config:
         "history": {
             "max_entries": DEFAULT_HISTORY_MAX_ENTRIES,
         },
+        "display": dict(DEFAULT_DISPLAY_PREFERENCES),
         "youtube": {
             "cache": {
                 "max_size_gb": 2.0,
@@ -895,6 +902,57 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
                 "audio_quality": "192",
             },
         )
+
+    def get_display_preferences(self) -> dict[str, Any]:
+        """The saved [display] preferences, each falling back to its default.
+
+        Returns ``format`` (one of DISPLAY_FORMATS) and ``no_color`` (bool).
+        A missing table or key gives the default; a value of the wrong type or
+        outside its choices is logged and replaced by the default, never raised.
+        """
+        prefs = dict(DEFAULT_DISPLAY_PREFERENCES)
+        saved = self.get("display", {})
+        if not isinstance(saved, Mapping):
+            logger.warning(f"Ignoring [display] in {self.config_file}: not a table")
+            return prefs
+        output_format = saved.get("format")
+        if output_format is not None:
+            if isinstance(output_format, str) and output_format.lower() in DISPLAY_FORMATS:
+                prefs["format"] = output_format.lower()
+            else:
+                logger.warning(
+                    f"Ignoring display.format = {output_format!r} in {self.config_file}: "
+                    f"expected one of {', '.join(DISPLAY_FORMATS)}"
+                )
+        no_color = saved.get("no_color")
+        if no_color is not None:
+            if isinstance(no_color, bool):
+                prefs["no_color"] = no_color
+            else:
+                logger.warning(
+                    f"Ignoring display.no_color = {no_color!r} in {self.config_file}: "
+                    "expected true or false"
+                )
+        return prefs
+
+    def set_display_preference(self, name: str, value: Any) -> None:
+        """Validate one display preference and save it to config.toml.
+
+        Raises ValueError for an unknown name or an invalid value. Only the
+        [display] table changes; the rest of the file is written back as read.
+        """
+        if name == "format":
+            if not isinstance(value, str) or value.lower() not in DISPLAY_FORMATS:
+                raise ValueError(f"display.format must be one of {', '.join(DISPLAY_FORMATS)}")
+            value = value.lower()
+        elif name == "no_color":
+            if not isinstance(value, bool):
+                raise ValueError("display.no_color must be true or false")
+        else:
+            raise ValueError(f"Unknown display preference: {name!r}")
+        if not isinstance(self._config.get("display"), dict):
+            self._config["display"] = {}
+        self.set(f"display.{name}", value)
 
 
 # Global config instance

@@ -13,15 +13,19 @@ Colour precedence, first match wins:
 2. ``NO_COLOR`` set to any non-empty value (https://no-color.org)  -> mono
 3. ``FORCE_COLOR``: ``0``/``false``/``no``/``off`` -> mono; ``1``/``2``/``3`` -> 16/256/
    truecolor; any other non-empty value -> the detected tier, even on a pipe
-4. ``TERM=dumb``                                                  -> mono
-5. a stream that is not a terminal                                -> mono
-6. ``COLORTERM=truecolor|24bit`` (or Windows Terminal) -> truecolor;
+4. ``no_color = true`` saved in config.toml's [display] table (the
+   ``saved_no_color`` argument, else the root context's
+   ``obj["saved_no_color"]``)                                     -> mono
+5. ``TERM=dumb``                                                  -> mono
+6. a stream that is not a terminal                                -> mono
+7. ``COLORTERM=truecolor|24bit`` (or Windows Terminal) -> truecolor;
    ``TERM=*256color*`` -> 256; anything else -> 16
 
 Glyphs are Unicode when the stream's encoding can encode every glyph, else
 ASCII. They are decided apart from the colour tier, so a pipe, ``TERM=dumb``
 or ``FORCE_COLOR=0`` keeps Unicode; only ``--no-color`` and ``NO_COLOR`` also
-select ASCII, the contract ``--no-color`` has always had. Width is a positive
+select ASCII, the contract ``--no-color`` has always had, and so does a saved
+``no_color`` unless ``FORCE_COLOR`` is set. Width is a positive
 integer ``COLUMNS``, else the stream's terminal size, else 80, never below 20.
 """
 
@@ -152,6 +156,15 @@ def _context_no_color() -> bool:
     return bool(ctx.find_root().params.get("no_color", False))
 
 
+def _context_saved_no_color() -> bool:
+    """The saved [display] no_color preference the root command loaded."""
+    ctx = click.get_current_context(silent=True)
+    if ctx is None:
+        return False
+    obj = ctx.find_root().obj
+    return isinstance(obj, dict) and obj.get("saved_no_color") is True
+
+
 def _detected_tier(env: Mapping[str, str]) -> ColorTier:
     if env.get("COLORTERM", "").strip().lower() in ("truecolor", "24bit"):
         return ColorTier.TRUECOLOR
@@ -162,7 +175,12 @@ def _detected_tier(env: Mapping[str, str]) -> ColorTier:
     return ColorTier.STANDARD
 
 
-def resolve_color_tier(stream: TextIO, env: Mapping[str, str], no_color: bool) -> ColorTier:
+def resolve_color_tier(
+    stream: TextIO,
+    env: Mapping[str, str],
+    no_color: bool,
+    saved_no_color: bool = False,
+) -> ColorTier:
     """Apply the colour precedence in the module docstring."""
     if no_color or env.get("NO_COLOR", ""):
         return ColorTier.MONO
@@ -171,6 +189,8 @@ def resolve_color_tier(stream: TextIO, env: Mapping[str, str], no_color: bool) -
         if force in _FORCE_COLOR_OFF:
             return ColorTier.MONO
         return _FORCE_COLOR_LEVELS.get(force) or _detected_tier(env)
+    if saved_no_color:
+        return ColorTier.MONO
     if env.get("TERM", "").strip().lower() == "dumb" or not _is_tty(stream):
         return ColorTier.MONO
     return _detected_tier(env)
@@ -208,15 +228,20 @@ def resolve_caps(
     stream: TextIO,
     env: Mapping[str, str] | None = None,
     no_color: bool | None = None,
+    saved_no_color: bool | None = None,
 ) -> TerminalCaps:
     """Resolve the capabilities of *stream*; env defaults to os.environ."""
     if env is None:
         env = os.environ
     if no_color is None:
         no_color = _context_no_color()
-    ascii_requested = no_color or bool(env.get("NO_COLOR", ""))
+    if saved_no_color is None:
+        saved_no_color = _context_saved_no_color()
+    # A saved preference yields to FORCE_COLOR, as the colour tier does
+    saved_ascii = saved_no_color and not env.get("FORCE_COLOR", "").strip()
+    ascii_requested = no_color or bool(env.get("NO_COLOR", "")) or saved_ascii
     return TerminalCaps(
-        color_tier=resolve_color_tier(stream, env, no_color),
+        color_tier=resolve_color_tier(stream, env, no_color, saved_no_color),
         unicode=not ascii_requested and supports_unicode(getattr(stream, "encoding", None)),
         width=resolve_width(stream, env),
         is_tty=_is_tty(stream),

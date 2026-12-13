@@ -4,6 +4,7 @@ import logging
 import os
 
 import click
+from click.core import ParameterSource
 
 from .. import __version__
 from ..config import get_config
@@ -13,6 +14,18 @@ logger = logging.getLogger(__name__)
 
 # Track if we've already checked for updates this session
 _update_checked = False
+
+
+def _saved_display_preferences() -> dict:
+    """The [display] preferences from config.toml, or the defaults if unreadable."""
+    from ..config import DEFAULT_DISPLAY_PREFERENCES
+
+    try:
+        return get_config().get_display_preferences()
+    except Exception as e:
+        # A broken config must never break the command itself
+        logger.debug(f"Display preferences unavailable: {e}")
+        return dict(DEFAULT_DISPLAY_PREFERENCES)
 
 
 def _check_for_updates_once() -> None:
@@ -85,11 +98,23 @@ def main(ctx, no_color, output_format):
     Play local MP3s, stream radio, or generate AI music based on your mood
     and the time of day.
     """
-    # Task 3.2: NO_COLOR support (https://no-color.org/)
     ctx.ensure_object(dict)
-    ctx.obj["no_color"] = no_color or os.environ.get("NO_COLOR", "") != ""
+    # #203: saved [display] preferences apply where the command line is silent.
+    # A saved no_color sits below NO_COLOR and FORCE_COLOR (environment beats
+    # configuration); style.py reads it from "saved_no_color".
+    prefs = _saved_display_preferences()
+    saved_no_color = prefs["no_color"] and not os.environ.get("FORCE_COLOR", "").strip()
+    ctx.obj["saved_no_color"] = saved_no_color
+    # Task 3.2: NO_COLOR support (https://no-color.org/)
+    ctx.obj["no_color"] = no_color or os.environ.get("NO_COLOR", "") != "" or saved_no_color
     # Task 1.3 (#189): commands read it through common.get_output_format()
+    format_saved = ctx.get_parameter_source("output_format") is ParameterSource.DEFAULT
+    if format_saved:
+        output_format = prefs["format"]
     ctx.obj["output_format"] = output_format
+    # A saved json is a preference, not a request: commands without JSON
+    # support fall back to text instead of rejecting it (common.py).
+    ctx.obj["output_format_saved"] = format_saved
 
     # Check for updates on any command
     if ctx.invoked_subcommand is not None:
