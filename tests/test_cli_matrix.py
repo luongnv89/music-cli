@@ -214,6 +214,9 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     (home / ".config").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    # Windows reads its config dir from LOCALAPPDATA, not HOME (platform/paths.py).
+    (home / "AppData" / "Local").mkdir(parents=True)
+    monkeypatch.setenv("LOCALAPPDATA", str(home / "AppData" / "Local"))
     monkeypatch.setattr(config_module, "_config", None)
 
     client = MagicMock()
@@ -317,7 +320,8 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
 # ---------------------------------------------------------------------------
 
 # Kept values are compared without whitespace or borders, so a wrapped value
-# still matches; {title}, {tmp} and {dist} are filled in per test.
+# still matches; {title}, {tmp} and {dist} are filled in per test. Kept paths
+# are joined with the OS separator, as the CLI prints them.
 #
 # view=False marks commands that print one-line messages with click.echo
 # (action lines, confirmations, daemon results, raw plan YAML). A terminal
@@ -418,7 +422,7 @@ REGISTRY: dict[str, Case] = {
         keep=(SMOKE_OUTPUT, "minimax-music3", "mp3"),
         columns=("Check", "Status", "Time", "Size", "Format", "Model", "Output"),
     ),
-    "mc config": Case(("config",), json=True, view=True, keep=("{tmp}/home",)),
+    "mc config": Case(("config",), json=True, view=True, keep=(str(Path("{tmp}", "home")),)),
     "mc daemon": Case(("daemon", "status"), json=True),
     "mc studio": Case(("studio",), exit_code=2),
     "mc studio doctor": Case(
@@ -440,13 +444,13 @@ REGISTRY: dict[str, Case] = {
         ("studio", "build", "{tmp}/brief.yaml", "--dist-dir", "{dist}"),
         json=True,
         view=True,
-        keep=("{dist}/neon-rain",),
+        keep=(str(Path("{dist}", "neon-rain")),),
     ),
     "mc studio revise": Case(
         ("studio", "revise", "neon-rain", "calm", "--dist-dir", "{dist}"),
         json=True,
         view=True,
-        keep=("{dist}/neon-rain",),
+        keep=(str(Path("{dist}", "neon-rain")),),
     ),
 }
 
@@ -824,6 +828,11 @@ class TestEmptyStates:
 
 
 class TestHelpAndAliases:
+    # Out of scope: subcommand help width. This checks the exit code, the stream
+    # and the "Usage: <path>" line only, not that -h fits 40 or 24 columns. Click
+    # keeps the \b example blocks unwrapped, so many subcommand helps overflow a
+    # narrow terminal; that is left to a follow-up. Root help width is checked
+    # by the POSIX-only pseudo-terminal test.
     @pytest.mark.parametrize("flag", ["-h", "--help"])
     @pytest.mark.parametrize("path", [*REGISTRY, *ALIASES])
     def test_help_for_every_command_and_alias(self, path, flag):
