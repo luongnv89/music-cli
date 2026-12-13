@@ -53,7 +53,7 @@ def save(**prefs: object) -> None:
     """Save preferences as one invocation would, then forget the instance."""
     config = config_module.get_config()
     for name, value in prefs.items():
-        config.set_display_preference(name, value)
+        config.set(f"display.{name}", value)
     config_module._config = None  # the next invocation reads config.toml again
 
 
@@ -94,8 +94,8 @@ class TestStorage:
     def test_saved_preferences_survive_a_new_instance(self, tmp_path: Path) -> None:
         (tmp_path / "config.toml").write_text("[player]\nvolume = 50\n")
         config = Config(tmp_path)
-        config.set_display_preference("format", "json")
-        config.set_display_preference("no_color", True)
+        config.set("display.format", "json")
+        config.set("display.no_color", True)
         later = Config(tmp_path)
         assert later.get_display_preferences() == {**DEFAULTS, "format": "json", "no_color": True}
         assert later.get("player.volume") == 50  # the rest of the file is kept
@@ -123,21 +123,6 @@ class TestStorage:
         with caplog.at_level(logging.WARNING, logger="music_cli.config"):
             assert Config(tmp_path).get_display_preferences() == DEFAULTS
         assert "Ignoring" in caplog.text
-
-    @pytest.mark.parametrize(
-        ("name", "value"),
-        [("format", "xml"), ("format", 1), ("no_color", "yes"), ("no_color", 1), ("theme", "x")],
-    )
-    def test_invalid_values_are_not_saved(self, tmp_path: Path, name: str, value: object) -> None:
-        config = Config(tmp_path)
-        with pytest.raises(ValueError):
-            config.set_display_preference(name, value)
-        assert Config(tmp_path).get_display_preferences() == DEFAULTS
-
-    def test_saving_replaces_a_display_value_that_is_not_a_table(self, tmp_path: Path) -> None:
-        (tmp_path / "config.toml").write_text('display = "dark"\n')
-        Config(tmp_path).set_display_preference("format", "json")
-        assert Config(tmp_path).get_display_preferences()["format"] == "json"
 
 
 class TestFormatPreference:

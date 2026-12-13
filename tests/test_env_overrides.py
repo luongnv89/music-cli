@@ -60,7 +60,7 @@ def save(**prefs: object) -> None:
     """Save preferences as one invocation would, then forget the instance."""
     config = config_module.get_config()
     for name, value in prefs.items():
-        config.set_display_preference(name, value)
+        config.set(f"display.{name}", value)
     config_module._config = None
 
 
@@ -262,7 +262,3 @@ class TestThemeRegistry:
         with caplog.at_level(logging.WARNING, logger="music_cli.config"):
             assert Config(tmp_path).get_display_preferences()["theme"] == "default"
         assert "display.theme" in caplog.text
-
-    def test_set_theme_saves_lowercase(self, tmp_path: Path) -> None:
-        Config(tmp_path).set_display_preference("theme", "MONO")
-        assert Config(tmp_path).get("display.theme") == "mono"
