@@ -642,7 +642,7 @@ Every command picks its output from where stdout goes and from the global `--for
 | `1` | The daemon, a remote service or the machine could not do it (daemon not reachable, `mc next` without auto-play, a provider `mc cloud ping` cannot reach or has no key for, a failed `mc studio doctor` check) |
 | `2` | Invalid input: an out-of-range number, an unknown model, a bad option, or `--format json` on a command that does not support it |
 
-A failure writes nothing to stdout. On stderr, a pipe or file gets `Error: <message>` followed by any recovery hint, each line whole for `grep`; a terminal gets the same message with an error symbol and an indented hint.
+A failure reported as an error writes nothing to stdout. The exceptions are `mc cloud ping`, `mc cloud smoke` and `mc studio doctor`: they still write their records (or JSON) to stdout, then exit `1` if any provider or check failed, with no `Error:` line. For an error, a pipe or file on stderr gets `Error: <message>` followed by any recovery hint, each line whole for `grep`; a terminal gets the same message with an error symbol and an indented hint.
 
 **JSON.** `--format json` writes strict, ASCII-only JSON (non-ASCII characters and control characters are `\u` escapes). A list is an array (`[]` when empty), and an action or a status is one object. Unknown values are `null`. Colour settings never change the JSON.
 
