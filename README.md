@@ -794,15 +794,25 @@ Command names, hidden aliases, playback behaviour and confirmation prompts did n
 | Meter `████░░░░` | `####----` |
 | Rounded frame `╭─┤ Title ├─╮` | ASCII frame |
 
+**Theme.** The theme sets the colours of titles, frames, meters, warnings and errors. `default` is the standard palette. `mono` keeps bold and dim text but drops every colour, including the meter gradient, for terminals whose colours clash with it. The theme only applies when colour is on: it never adds colour, never changes the symbols, and never changes JSON or piped output. `--no-color` and `NO_COLOR` still turn colour off whatever the theme.
+
 **Saved display preferences.** To keep a display setting between runs, set it in the `[display]` table of `~/.config/music-cli/config.toml`:
 
 ```toml
 [display]
 format = "text"    # "text" or "json": the output format when --format is not given
 no_color = false   # true: no colour and ASCII symbols, as with --no-color
+theme = "default"  # "default" or "mono" (see Theme)
 ```
 
 A missing table or key means the default shown, so an existing `config.toml` keeps working unchanged, and an invalid value is ignored with a warning. The command line always wins: `--format text` overrides a saved `json`, and `--no-color` applies even when `no_color = false`. `NO_COLOR` and `FORCE_COLOR` also override a saved `no_color`. A saved `format = "json"` applies only to commands that support JSON; other commands print text instead of failing, while an explicit `--format json` on them still exits `2`.
+
+**Environment overrides.** `MC_FORMAT` (`text` or `json`) and `MC_THEME` (`default` or `mono`) override the saved `format` and `theme` for one run or one shell session without changing `config.toml`. Values are case-insensitive; an empty value counts as unset, and an invalid one prints a warning on stderr and is ignored. The order is the command line, then the environment, then `config.toml`, then the default: `--format` beats `MC_FORMAT`, which beats a saved `format`. There is no `--theme` option, so `MC_THEME` beats a saved `theme`. A `json` format from `MC_FORMAT` behaves like a saved one: commands without JSON support print text, so `MC_FORMAT=json mc play` still plays.
+
+```bash
+MC_FORMAT=json mc status | jq -r '.track.title // "nothing playing"'   # this run only
+export MC_THEME=mono   # no colours for this shell session
+```
 
 **Width.** The layout width is a positive `COLUMNS`, else the terminal size, else 80, and never below 20. Help is wrapped to the width, up to 80 columns. When a help description would be narrower than 20 characters, it moves under its command or option.
 

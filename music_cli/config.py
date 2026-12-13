@@ -27,7 +27,14 @@ DEFAULT_HISTORY_MAX_ENTRIES = 1000
 # table or key means its default, so files written before it existed need no
 # migration. The command line still wins over a saved value.
 DISPLAY_FORMATS = ("text", "json")
-DEFAULT_DISPLAY_PREFERENCES: dict[str, Any] = {"format": "text", "no_color": False}
+# #204: the names of music_cli.cli.style.THEMES, kept here so config stays
+# free of the CLI's rendering imports (a test checks the two agree).
+DISPLAY_THEMES = ("default", "mono")
+DEFAULT_DISPLAY_PREFERENCES: dict[str, Any] = {
+    "format": "text",
+    "no_color": False,
+    "theme": "default",
+}
 
 
 def _recursive_mapping_merge(
@@ -906,7 +913,8 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
     def get_display_preferences(self) -> dict[str, Any]:
         """The saved [display] preferences, each falling back to its default.
 
-        Returns ``format`` (one of DISPLAY_FORMATS) and ``no_color`` (bool).
+        Returns ``format`` (one of DISPLAY_FORMATS), ``no_color`` (bool) and
+        ``theme`` (one of DISPLAY_THEMES).
         A missing table or key gives the default; a value of the wrong type or
         outside its choices is logged and replaced by the default, never raised.
         """
@@ -933,6 +941,15 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
                     f"Ignoring display.no_color = {no_color!r} in {self.config_file}: "
                     "expected true or false"
                 )
+        theme = saved.get("theme")
+        if theme is not None:
+            if isinstance(theme, str) and theme.lower() in DISPLAY_THEMES:
+                prefs["theme"] = theme.lower()
+            else:
+                logger.warning(
+                    f"Ignoring display.theme = {theme!r} in {self.config_file}: "
+                    f"expected one of {', '.join(DISPLAY_THEMES)}"
+                )
         return prefs
 
     def set_display_preference(self, name: str, value: Any) -> None:
@@ -948,6 +965,10 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
         elif name == "no_color":
             if not isinstance(value, bool):
                 raise ValueError("display.no_color must be true or false")
+        elif name == "theme":
+            if not isinstance(value, str) or value.lower() not in DISPLAY_THEMES:
+                raise ValueError(f"display.theme must be one of {', '.join(DISPLAY_THEMES)}")
+            value = value.lower()
         else:
             raise ValueError(f"Unknown display preference: {name!r}")
         if not isinstance(self._config.get("display"), dict):

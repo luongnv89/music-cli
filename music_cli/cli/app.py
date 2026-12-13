@@ -6,7 +6,7 @@ import os
 import click
 
 from .. import __version__
-from ..config import get_config
+from ..config import DISPLAY_THEMES, get_config
 from .common import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, AliasedGroup
 
 logger = logging.getLogger(__name__)
@@ -25,6 +25,26 @@ def _saved_display_preferences() -> dict:
         # A broken config must never break the command itself
         logger.debug(f"Display preferences unavailable: {e}")
         return dict(DEFAULT_DISPLAY_PREFERENCES)
+
+
+def _env_choice(name: str, choices: tuple[str, ...]) -> str | None:
+    """A valid value of environment variable *name*, or None.
+
+    Empty or unset means "not set". Anything outside *choices* is ignored
+    with a warning on stderr rather than failing, so a bad export never stops
+    a command (playback included); the next source then applies.
+    """
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    value = raw.lower()
+    if value in choices:
+        return value
+    click.echo(
+        f"Warning: ignoring {name}={raw!r}: expected one of {', '.join(choices)}",
+        err=True,
+    )
+    return None
 
 
 def _check_for_updates_once() -> None:
@@ -109,14 +129,20 @@ def main(ctx, no_color, output_format):
     # Task 1.3 (#189): commands read it through common.get_output_format()
     # Compared by name: the types-click stubs CI type-checks against predate
     # click 8's ParameterSource, so importing it fails mypy there.
+    # #204: --format, then MC_FORMAT, then the saved format, then text.
+    # Environment values only reach ctx.obj; config.toml is never written.
     format_source = ctx.get_parameter_source("output_format")
-    format_saved = getattr(format_source, "name", None) == "DEFAULT"
-    if format_saved:
-        output_format = prefs["format"]
+    format_implicit = getattr(format_source, "name", None) == "DEFAULT"
+    if format_implicit:
+        output_format = _env_choice("MC_FORMAT", OUTPUT_FORMATS) or prefs["format"]
     ctx.obj["output_format"] = output_format
-    # A saved json is a preference, not a request: commands without JSON
-    # support fall back to text instead of rejecting it (common.py).
-    ctx.obj["output_format_saved"] = format_saved
+    # A json from MC_FORMAT or config.toml is a preference, not a request:
+    # commands without JSON support fall back to text instead of rejecting it
+    # (common.py). Only an explicit --format json is rejected there.
+    ctx.obj["output_format_implicit"] = format_implicit
+    # #204: MC_THEME, then the saved theme, then "default" (style.THEMES).
+    # There is no --theme option; --no-color and NO_COLOR outrank any theme.
+    ctx.obj["theme"] = _env_choice("MC_THEME", DISPLAY_THEMES) or prefs["theme"]
 
     # Check for updates on any command
     if ctx.invoked_subcommand is not None:

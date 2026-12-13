@@ -308,6 +308,7 @@ use_ai = false
 [display]
 format = "text"    # default output format: "text" or "json" (--format overrides it)
 no_color = false   # true: no colour and ASCII symbols, like --no-color
+theme = "default"  # "default" or "mono" (bold and dim only, no colours)
 
 [mood_radio_map]
 focus = "https://streams.example.com/focus.mp3"
@@ -520,4 +521,5 @@ verify real inference.
 - **Focus**: `mc play -M focus` is the fastest way into a coding session
 - **History grep**: `grep focus ~/.config/music-cli/history.jsonl`
 - **Suppress color/symbols**: `mc --no-color status` or set `NO_COLOR=1`; both turn colour off and switch symbols, meters and frames to ASCII. `FORCE_COLOR=0` turns colour off but keeps Unicode. See *Colour, Symbols & Layout* in the [README](../README.md) for the full precedence and the responsive layouts
+- **Per-session overrides**: `MC_FORMAT=text|json` and `MC_THEME=default|mono` override the saved `[display]` `format` and `theme` without changing `config.toml`. `--format` still beats `MC_FORMAT`, and `--no-color`/`NO_COLOR` still turn colour off under any theme. See *Colour, Symbols & Layout* in the [README](../README.md)
 - **Output format**: `mc --format text|json <command>` (default `text`). Commands without structured output (`play`, `mood`, `radio`, `ai play`, `ai model`, `history play`, `yt play/remove/clear`, `cloud key set/get/delete`, …) reject `--format json` with a usage error (exit 2) and print nothing on stdout. Prompts and diagnostics go to stderr, and a pipe gets tab-separated records, so stdout stays clean for scripts. See *Output Formats & Scripting* in the [README](../README.md) for the JSON and pipe contracts and how to migrate scripts that parsed the old display text

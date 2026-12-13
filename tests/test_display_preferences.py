@@ -22,7 +22,7 @@ from music_cli.cli.common import icon
 from music_cli.cli.style import ColorTier, resolve_caps
 from music_cli.config import DEFAULT_DISPLAY_PREFERENCES, Config
 
-DEFAULTS = {"format": "text", "no_color": False}
+DEFAULTS = {"format": "text", "no_color": False, "theme": "default"}
 PLAY = chr(0x25B6)
 COLOUR = f"truecolor unicode=True icon={PLAY}"
 MONO = "mono unicode=False icon=[playing]"
@@ -43,7 +43,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "AppData" / "Local"))
-    for name in ("NO_COLOR", "FORCE_COLOR"):
+    for name in ("NO_COLOR", "FORCE_COLOR", "MC_FORMAT", "MC_THEME"):
         monkeypatch.delenv(name, raising=False)
     config_module._config = None
     return tmp_path
@@ -97,12 +97,12 @@ class TestStorage:
         config.set_display_preference("format", "json")
         config.set_display_preference("no_color", True)
         later = Config(tmp_path)
-        assert later.get_display_preferences() == {"format": "json", "no_color": True}
+        assert later.get_display_preferences() == {**DEFAULTS, "format": "json", "no_color": True}
         assert later.get("player.volume") == 50  # the rest of the file is kept
 
     def test_one_saved_key_keeps_the_other_default(self, tmp_path: Path) -> None:
         (tmp_path / "config.toml").write_text("[display]\nno_color = true\n")
-        assert Config(tmp_path).get_display_preferences() == {"format": "text", "no_color": True}
+        assert Config(tmp_path).get_display_preferences() == {**DEFAULTS, "no_color": True}
 
     def test_format_is_case_insensitive(self, tmp_path: Path) -> None:
         (tmp_path / "config.toml").write_text('[display]\nformat = "JSON"\n')
