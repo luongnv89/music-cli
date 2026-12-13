@@ -71,6 +71,10 @@ pip install 'coder-music-cli[ai]'
 pip install 'coder-music-cli[gmi]'
 ```
 
+### Shell Completion
+
+`mc` completes its commands, options and option values in Bash (4.4+), Zsh and Fish. Generate the script once with `_MC_COMPLETE=bash_source mc`, `_MC_COMPLETE=zsh_source mc` or `_MC_COMPLETE=fish_source mc` and load it from your shell's startup file; see [Shell Completion](../README.md#shell-completion) in the README for each shell's setup.
+
 ## Commands Reference
 
 ### Playback Control
