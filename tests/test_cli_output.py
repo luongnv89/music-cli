@@ -192,7 +192,12 @@ class TestPlainRecords:
 class TestEscapeSuppression:
     COLOUR_ENVS = [
         {"FORCE_COLOR": "3", "COLORTERM": "truecolor"},
+        {"FORCE_COLOR": "2"},
         {"FORCE_COLOR": "1"},
+        {"FORCE_COLOR": "0"},
+        {"COLORTERM": "truecolor"},
+        {"TERM": "xterm-256color"},
+        {"TERM": "xterm"},
         {"NO_COLOR": "1"},
         {"TERM": "dumb"},
     ]
@@ -209,6 +214,14 @@ class TestEscapeSuppression:
     def test_no_color_flag_leaves_json_alone(self, runner, demo) -> None:
         plain = runner.invoke(main, ["--format", "json", "zz-list"])
         mono = runner.invoke(main, ["--no-color", "--format", "json", "zz-list"])
+        assert mono.stdout == plain.stdout
+
+    @pytest.mark.parametrize("env", COLOUR_ENVS, ids=lambda e: ",".join(e))
+    def test_no_color_flag_leaves_text_records_alone(self, runner, demo, env) -> None:
+        plain = runner.invoke(main, ["zz-list"])
+        mono = runner.invoke(main, ["--no-color", "zz-list"], env=env)
+        assert mono.exit_code == 0
+        assert ESC not in mono.stdout
         assert mono.stdout == plain.stdout
 
     def test_control_characters_are_json_escaped(self, runner, demo) -> None:
