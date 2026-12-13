@@ -18,9 +18,9 @@ from click.testing import CliRunner, Result
 
 import music_cli.config as config_module
 from music_cli.cli import main
-from music_cli.cli.common import icon
+from music_cli.cli.common import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, icon
 from music_cli.cli.style import ColorTier, resolve_caps
-from music_cli.config import DEFAULT_DISPLAY_PREFERENCES, Config
+from music_cli.config import DEFAULT_DISPLAY_PREFERENCES, DISPLAY_FORMATS, Config
 
 DEFAULTS = {"format": "text", "no_color": False, "theme": "default"}
 PLAY = chr(0x25B6)
@@ -90,6 +90,10 @@ class TestStorage:
         config = Config(tmp_path)
         assert config.get("display") == DEFAULT_DISPLAY_PREFERENCES
         assert config.get_display_preferences() == DEFAULTS
+
+    def test_cli_and_config_share_one_format_definition(self) -> None:
+        assert OUTPUT_FORMATS is DISPLAY_FORMATS
+        assert DEFAULT_OUTPUT_FORMAT == DEFAULT_DISPLAY_PREFERENCES["format"] == "text"
 
     def test_saved_preferences_survive_a_new_instance(self, tmp_path: Path) -> None:
         (tmp_path / "config.toml").write_text("[player]\nvolume = 50\n")

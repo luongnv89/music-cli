@@ -8,6 +8,8 @@ from collections.abc import Iterable, Sequence
 import click
 from click.formatting import wrap_text
 
+from ..config import DEFAULT_DISPLAY_PREFERENCES, DISPLAY_FORMATS
+
 # Inspirational quotes about music and life
 INSPIRATIONAL_QUOTES = [
     '"Music is the soundtrack of your life." - Dick Clark',
@@ -74,8 +76,10 @@ def icon(symbol: str, text_fallback: str | None = None) -> str:
 # Task 1.3 (#189): global --format text|json
 # ---------------------------------------------------------------------------
 
-OUTPUT_FORMATS = ("text", "json")
-DEFAULT_OUTPUT_FORMAT = "text"
+# config.py owns the choices and the default, so a saved [display] format
+# and --format always accept the same values (#229).
+OUTPUT_FORMATS = DISPLAY_FORMATS
+DEFAULT_OUTPUT_FORMAT: str = DEFAULT_DISPLAY_PREFERENCES["format"]
 
 
 def get_output_format(ctx: click.Context | None = None) -> str:
