@@ -115,6 +115,11 @@ def _reject_unsupported_json(ctx: click.Context) -> None:
         return  # the subcommand decides
     if _accepts_json(ctx.command):
         return
+    root = ctx.find_root()
+    if isinstance(root.obj, dict) and root.obj.get("output_format_saved"):
+        # #203: json saved in config.toml, not asked for on the command line
+        root.obj["output_format"] = DEFAULT_OUTPUT_FORMAT
+        return
     raise click.UsageError(
         f"'{ctx.command_path}' does not support --format json; use --format text.", ctx=ctx
     )

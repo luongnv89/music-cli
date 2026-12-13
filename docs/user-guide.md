@@ -305,6 +305,10 @@ volume = 80
 enabled = true
 use_ai = false
 
+[display]
+format = "text"    # default output format: "text" or "json" (--format overrides it)
+no_color = false   # true: no colour and ASCII symbols, like --no-color
+
 [mood_radio_map]
 focus = "https://streams.example.com/focus.mp3"
 happy = "https://streams.example.com/happy.mp3"

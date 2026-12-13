@@ -663,7 +663,7 @@ Add a random music quote with `mc status --quote`. The version is `mc --version`
 <details>
 <summary><strong>Output Formats &amp; Scripting</strong></summary>
 
-Every command picks its output from where stdout goes and from the global `--format text|json` option (default `text`):
+Every command picks its output from where stdout goes and from the global `--format text|json` option (default `text`, or the `format` saved in `config.toml`; see **Saved display preferences** under **Colour, Symbols & Layout**):
 
 | Where stdout goes | What you get |
 |---|---|
@@ -779,11 +779,12 @@ Command names, hidden aliases, playback behaviour and confirmation prompts did n
 1. `--no-color` → no colour
 2. `NO_COLOR` set to any non-empty value ([no-color.org](https://no-color.org)) → no colour
 3. `FORCE_COLOR`: `0`, `false`, `no` or `off` → no colour; `1`, `2` or `3` → 16 colours, 256 colours or truecolor
-4. `TERM=dumb` → no colour
-5. The stream is not a terminal (a pipe or a file) → no colour
-6. Otherwise detected: `COLORTERM=truecolor` or `24bit` (or Windows Terminal) → truecolor; a `TERM` containing `256color` → 256 colours; anything else → 16 colours
+4. `no_color = true` saved in `config.toml` (see **Saved display preferences**) → no colour
+5. `TERM=dumb` → no colour
+6. The stream is not a terminal (a pipe or a file) → no colour
+7. Otherwise detected: `COLORTERM=truecolor` or `24bit` (or Windows Terminal) → truecolor; a `TERM` containing `256color` → 256 colours; anything else → 16 colours
 
-**Symbols.** Panels, meters and status badges use Unicode when the stream's encoding can show it. `--no-color` and `NO_COLOR` also switch to ASCII. `FORCE_COLOR=0`, `TERM=dumb` and pipes keep Unicode.
+**Symbols.** Panels, meters and status badges use Unicode when the stream's encoding can show it. `--no-color` and `NO_COLOR` also switch to ASCII, and so does a saved `no_color = true` unless `FORCE_COLOR` is set. `FORCE_COLOR=0`, `TERM=dumb` and pipes keep Unicode.
 
 | Unicode | ASCII |
 |---|---|
@@ -792,6 +793,16 @@ Command names, hidden aliases, playback behaviour and confirmation prompts did n
 | `→` `•` | `->` `*` |
 | Meter `████░░░░` | `####----` |
 | Rounded frame `╭─┤ Title ├─╮` | ASCII frame |
+
+**Saved display preferences.** To keep a display setting between runs, set it in the `[display]` table of `~/.config/music-cli/config.toml`:
+
+```toml
+[display]
+format = "text"    # "text" or "json": the output format when --format is not given
+no_color = false   # true: no colour and ASCII symbols, as with --no-color
+```
+
+A missing table or key means the default shown, so an existing `config.toml` keeps working unchanged, and an invalid value is ignored with a warning. The command line always wins: `--format text` overrides a saved `json`, and `--no-color` applies even when `no_color = false`. `NO_COLOR` and `FORCE_COLOR` also override a saved `no_color`. A saved `format = "json"` applies only to commands that support JSON; other commands print text instead of failing, while an explicit `--format json` on them still exits `2`.
 
 **Width.** The layout width is a positive `COLUMNS`, else the terminal size, else 80, and never below 20. Help is wrapped to the width, up to 80 columns. When a help description would be narrower than 20 characters, it moves under its command or option.
 
