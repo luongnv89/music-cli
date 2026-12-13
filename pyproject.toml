@@ -1,5 +1,7 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+# setuptools 77 is the first release that reads the PEP 639 `license = "MIT"`
+# expression below; older releases reject it (#206).
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]

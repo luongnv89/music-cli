@@ -139,6 +139,17 @@ twine check dist/*
 pip install dist/coder_music_cli-0.12.0-py3-none-any.whl
 ```
 
+`tests/test_packaging.py` checks the wheel. The default test run builds it offline from a clean copy of the sources and checks that it ships every module and nothing else, declares both `mc` and `music-cli`, and carries the dependencies and metadata from `pyproject.toml`. With `MC_TEST_WHEEL_INSTALL=1` (needs a package index) it also installs the wheel and its runtime dependencies into a fresh virtual environment and runs the installed commands from outside the checkout: versions, grouped help, every command group's `-h`, `mc mood`, `mc radio list`, `mc config` as text, piped and JSON, `MC_FORMAT` and `MC_THEME`, and the Bash, Zsh and Fish completion scripts. Set `MC_TEST_WHEEL` to check a wheel you already built; CI's build job does this with the `dist/*.whl` from `python -m build`:
+
+```bash
+# Offline checks of a freshly built wheel
+.venv/bin/pytest -q -p no:cacheprovider tests/test_packaging.py -o addopts=""
+
+# Install the built wheel in isolation and run the installed CLI
+MC_TEST_WHEEL=dist/coder_music_cli-0.12.0-py3-none-any.whl MC_TEST_WHEEL_INSTALL=1 \
+  .venv/bin/pytest -q -p no:cacheprovider tests/test_packaging.py -o addopts=""
+```
+
 ## Adding Features
 
 ### New Command

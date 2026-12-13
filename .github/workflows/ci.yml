@@ -210,6 +210,19 @@ jobs:
       - name: Check package
         run: twine check dist/*
 
+      # Issue #206: install the built wheel with its declared runtime
+      # dependencies into a fresh venv and run the installed `mc` and
+      # `music-cli` entry points (versions, help, daemon-free demos, output
+      # formats, MC_FORMAT/MC_THEME, completion scripts) from outside the
+      # checkout. The test module is stdlib-only, so it runs without the dev
+      # install: --noconftest skips the suite's music_cli-importing conftest,
+      # and -o addopts="" drops the coverage flags a one-file run would fail.
+      - name: Verify the wheel in an isolated install
+        run: |
+          pip install -c constraints-dev.txt pytest
+          MC_TEST_WHEEL="$(ls dist/*.whl)" MC_TEST_WHEEL_INSTALL=1 \
+            python -m pytest tests/test_packaging.py --noconftest -o addopts="" -p no:cacheprovider -q
+
       - name: Upload artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
