@@ -18,6 +18,7 @@ from music_cli.cli.cloud_view import (
     MASK,
     build_key_list,
     build_ping,
+    build_smoke,
     key_records,
     mask_secret,
     ping_record,
@@ -436,3 +437,107 @@ class TestPingProgressAndErrors:
         assert result.stderr == (
             "Error: No API key stored for 'gmi'.\nSet one with: mc cloud key set gmi\n"
         )
+
+
+# ---------------------------------------------------------------------------
+# Hidden-column disclosure for ping and smoke (#201)
+# ---------------------------------------------------------------------------
+
+HIDDEN = "Hidden at this width:"
+DISCLOSURE_WIDTHS = [120, 100, 80, 60]
+LONG_ERROR = "ReadTimeout: the provider did not answer within the configured limit"
+SLOW_PING = [
+    ping_record("gmi", "MiniMax-H3", "reachable", 0.421),
+    ping_record("openrouter", "minimax/minimax-m3", "unreachable", 15.0, LONG_ERROR),
+]
+SMOKE_RESULTS = [
+    {
+        "check": "m3",
+        "status": "ok",
+        "model": "MiniMax-M3-long-context-preview",
+        "latency_s": 1.2,
+        "size_bytes": None,
+        "format": "text",
+        "output_path": "dist/_smoke/2026-12-12/nightly-run/m3_response.txt",
+        "error": None,
+    },
+    {
+        "check": "music",
+        "status": "ok",
+        "model": "minimax-music3-instrumental-hd",
+        "latency_s": 31.5,
+        "size_bytes": 2_400_000,
+        "format": "mp3",
+        "output_path": "dist/_smoke/2026-12-12/nightly-run/music.mp3",
+        "error": None,
+    },
+]
+
+
+def disclosed(text: str) -> list[str]:
+    """The column names a table says it hid, in the order it names them."""
+    line = next((ln.strip(" │|") for ln in text.splitlines() if HIDDEN in ln), HIDDEN)
+    return [name.strip() for name in line.split(HIDDEN, 1)[1].split(",") if name.strip()]
+
+
+def header_row(text: str, first: str) -> str:
+    return next(ln.strip(" │|") for ln in text.splitlines() if ln.strip(" │|").startswith(first))
+
+
+class TestCloudDisclosure:
+    """Priority columns hide highest number first and are always named (#201)."""
+
+    # (builder, first column, every column, hide order from the column priorities,
+    #  values a stacked record must keep)
+    VIEWS = {
+        "ping": (
+            lambda caps: build_ping(SLOW_PING, caps),
+            "Provider",
+            ["Provider", "Status", "Latency", "Model", "Detail"],
+            ["Model", "Detail"],  # Model is priority 2, Detail 1
+            [LONG_ERROR, "minimax/minimax-m3"],
+        ),
+        "smoke": (
+            lambda caps: build_smoke(SMOKE_RESULTS, "dist/_smoke/summary.json", caps),
+            "Check",
+            ["Check", "Status", "Time", "Size", "Format", "Model", "Output"],
+            ["Output", "Model", "Format"],  # priorities 3, 2, 1
+            [r["output_path"] for r in SMOKE_RESULTS] + [r["model"] for r in SMOKE_RESULTS],
+        ),
+    }
+
+    @pytest.mark.parametrize("width", DISCLOSURE_WIDTHS)
+    @pytest.mark.parametrize("view", list(VIEWS))
+    def test_every_column_is_shown_or_named(self, view, width):
+        build, first, columns, order, _ = self.VIEWS[view]
+        text = render_text(build(tty(width)), tty(width))
+        hidden = disclosed(text)
+        header = header_row(text, first).split()
+        assert set(hidden).isdisjoint(header)
+        assert set(hidden) | {name for name in columns if name in header} == set(columns)
+        assert set(hidden) == set(order[: len(hidden)])
+
+    @pytest.mark.parametrize("view", list(VIEWS))
+    def test_narrower_terminals_hide_more(self, view):
+        build = self.VIEWS[view][0]
+        counts = [len(disclosed(render_text(build(tty(w)), tty(w)))) for w in DISCLOSURE_WIDTHS]
+        assert counts == sorted(counts)
+        assert counts[-1] >= 1
+
+    def test_smoke_hides_model_after_output(self):
+        hidden = disclosed(render_text(build_smoke(SMOKE_RESULTS, "s.json", tty(60)), tty(60)))
+        assert hidden[-2:] == ["Model", "Output"]
+
+    def test_ping_hides_detail_after_model(self):
+        hidden = disclosed(render_text(build_ping(SLOW_PING, tty(80)), tty(80)))
+        assert hidden == ["Model", "Detail"]
+
+    @pytest.mark.parametrize("width", [40, 24])
+    @pytest.mark.parametrize("view", list(VIEWS))
+    def test_narrow_records_keep_every_field(self, view, width):
+        build, *_, kept = self.VIEWS[view]
+        text = render_text(build(tty(width)), tty(width))
+        assert HIDDEN not in text
+        flat = "".join(ch for ch in text if not ch.isspace() and ch not in "│|")
+        for value in kept:
+            assert "".join(value.split()) in flat

@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Restore a green CI baseline: feed `grep -q` from a here-string or process substitution in `install.sh` and `scripts/validate-dev-setup.sh` (shellcheck 0.12.0 SC2337; no behavior change), and bump the vulnerable dev pins in `constraints-dev.txt` (filelock 4.5.1, setuptools 84.2.1, virtualenv 21.17.4, packaging 26.4) so the pip-audit job passes ([#207](https://github.com/luongnv89/music-cli/issues/207)).
 
+### Other Changes
+- Test: add a terminal visualization regression matrix (`tests/test_cli_matrix.py`) that runs every command path, hidden commands and aliases included, at 120/80/60/40/24 columns with Unicode and ASCII streams, truecolor/256/16 colours, `NO_COLOR`, `--no-color`, `FORCE_COLOR` and `TERM=dumb`, and text, piped and JSON output. It checks cell bounds, hidden-column disclosure, complete narrow records, escape codes only where colour is wanted, parseable JSON, width-independent pipes, errors and prompts on stderr, empty states, help and aliases, and a guard fails when a new command is missing from the matrix. POSIX-only pseudo-terminal tests (`tests/test_cli_pty.py`) check real terminal detection, and the colour, glyph and `cloud ping`/`cloud smoke` disclosure tests are extended ([#201](https://github.com/luongnv89/music-cli/issues/201)).
+
 ## [0.12.0] - 2026-10-19
 
 ### Added

@@ -240,6 +240,10 @@ def root_context(*, no_color: bool) -> click.Context:
     return ctx
 
 
+# One environment per colour tier a terminal can report.
+TIER_ENVS = [{"COLORTERM": "truecolor"}, {"TERM": "xterm-256color"}, {"TERM": "xterm"}]
+
+
 def tier_from_context() -> ColorTier:
     return resolve_caps(FakeStream(tty=True), env={"COLORTERM": "truecolor"}).color_tier
 
@@ -281,14 +285,39 @@ class TestGlyphs:
         assert panel_box(uni) is box.ROUNDED
         assert panel_box(asc) is box.ASCII
 
+    @pytest.mark.parametrize("tier_env", TIER_ENVS, ids=lambda e: ",".join(e.values()))
     @pytest.mark.parametrize(
         ("env", "tty"),
         [({}, False), ({"TERM": "dumb"}, True), ({"FORCE_COLOR": "0"}, True)],
         ids=["pipe", "term-dumb", "force-color-0"],
     )
-    def test_monochrome_keeps_unicode_glyphs(self, env, tty: bool) -> None:
-        caps = resolve_caps(FakeStream(tty=tty, encoding="utf-8"), env=env, no_color=False)
+    def test_monochrome_keeps_unicode_glyphs(self, env, tty: bool, tier_env) -> None:
+        caps = resolve_caps(
+            FakeStream(tty=tty, encoding="utf-8"), env={**tier_env, **env}, no_color=False
+        )
         assert (caps.color_tier, caps.unicode) == (ColorTier.MONO, True)
+
+    @pytest.mark.parametrize("tier_env", TIER_ENVS, ids=lambda e: ",".join(e.values()))
+    @pytest.mark.parametrize("tty", [True, False], ids=["tty", "pipe"])
+    def test_no_color_selects_ascii_under_every_tier(self, tier_env, tty: bool) -> None:
+        utf8 = FakeStream(tty=tty, encoding="utf-8")
+        flag = resolve_caps(utf8, env=tier_env, no_color=True)
+        env_var = resolve_caps(utf8, env={**tier_env, "NO_COLOR": "1"}, no_color=False)
+        assert (flag.color_tier, flag.unicode) == (ColorTier.MONO, False)
+        assert (env_var.color_tier, env_var.unicode) == (ColorTier.MONO, False)
+
+    @pytest.mark.parametrize(
+        ("tier_env", "expected"),
+        [
+            ({"COLORTERM": "truecolor"}, ColorTier.TRUECOLOR),
+            ({"TERM": "xterm-256color"}, ColorTier.EIGHT_BIT),
+            ({"TERM": "xterm"}, ColorTier.STANDARD),
+        ],
+        ids=["truecolor", "256", "16"],
+    )
+    def test_colour_tiers_keep_unicode_glyphs(self, tier_env, expected) -> None:
+        caps = resolve_caps(FakeStream(tty=True, encoding="utf-8"), env=tier_env, no_color=False)
+        assert (caps.color_tier, caps.unicode) == (expected, True)
 
     def test_colour_with_ascii_encoding_uses_ascii_glyphs(self) -> None:
         caps = resolve_caps(
