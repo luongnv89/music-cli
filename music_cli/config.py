@@ -952,29 +952,6 @@ FIP Monde|http://icecast.radiofrance.fr/fipworld-midfi.mp3
                 )
         return prefs
 
-    def set_display_preference(self, name: str, value: Any) -> None:
-        """Validate one display preference and save it to config.toml.
-
-        Raises ValueError for an unknown name or an invalid value. Only the
-        [display] table changes; the rest of the file is written back as read.
-        """
-        if name == "format":
-            if not isinstance(value, str) or value.lower() not in DISPLAY_FORMATS:
-                raise ValueError(f"display.format must be one of {', '.join(DISPLAY_FORMATS)}")
-            value = value.lower()
-        elif name == "no_color":
-            if not isinstance(value, bool):
-                raise ValueError("display.no_color must be true or false")
-        elif name == "theme":
-            if not isinstance(value, str) or value.lower() not in DISPLAY_THEMES:
-                raise ValueError(f"display.theme must be one of {', '.join(DISPLAY_THEMES)}")
-            value = value.lower()
-        else:
-            raise ValueError(f"Unknown display preference: {name!r}")
-        if not isinstance(self._config.get("display"), dict):
-            self._config["display"] = {}
-        self.set(f"display.{name}", value)
-
 
 # Global config instance
 _config: Config | None = None
