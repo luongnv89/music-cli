@@ -188,6 +188,28 @@ class TestPlainRecords:
             main.commands.pop("zz-mixed", None)
         assert result.stdout.splitlines() == ["1\t", "3\t2"]
 
+    def test_unencodable_characters_are_escaped_on_a_cp1252_pipe(self, demo) -> None:
+        """#218: a Windows pipe is cp1252; a CJK title must not raise UnicodeEncodeError."""
+        result = CliRunner(charset="cp1252").invoke(main, ["zz-status"])
+        assert result.exit_code == 0, result.exception
+        assert "title\t\\u6771\\u4eac Lo-Fi" in result.stdout.splitlines()
+
+    def test_escapes_stay_distinct_from_literal_backslashes(self) -> None:
+        @supports_json
+        @main.command("zz-cjk")
+        def zz_cjk():
+            emit_list([{"title": TITLE, "raw": "\\u6771", "latin": "Café"}])
+
+        try:
+            result = CliRunner(charset="cp1252").invoke(main, ["zz-cjk"])
+        finally:
+            main.commands.pop("zz-cjk", None)
+        assert result.exit_code == 0, result.exception
+        assert result.stdout == "\\u6771\\u4eac Lo-Fi\t\\\\u6771\tCafé\n"
+
+    def test_utf8_pipe_keeps_characters(self, runner, demo) -> None:
+        assert "title\t" + TITLE in runner.invoke(main, ["zz-status"]).stdout.splitlines()
+
 
 class TestEscapeSuppression:
     COLOUR_ENVS = [

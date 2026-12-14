@@ -10,7 +10,9 @@ marks itself with ``common.supports_json``; any other command rejects
 * text on a terminal: the responsive Rich components from render.py.
 * text on a pipe or file: full, tab-separated plain records, one per line,
   whatever the width. Backslashes, tabs, newlines and other control
-  characters inside a value are escaped so every record stays on one line.
+  characters inside a value are escaped so every record stays on one line,
+  and characters the stdout encoding cannot write (CJK on a Windows cp1252
+  pipe) become ``\\uXXXX`` escapes instead of raising UnicodeEncodeError.
 
 Colour settings (--no-color, NO_COLOR, FORCE_COLOR) never change the JSON or
 piped records. Diagnostics and prompts belong on stderr (``echo_err``,
@@ -109,9 +111,26 @@ def _keys(records: Sequence[Record], columns: Mapping[str, Column] | None) -> li
     return keys
 
 
+def _encodable(text: str, encoding: str | None) -> str:
+    """*text* with each character *encoding* cannot write as a backslash escape.
+
+    A Windows pipe uses the ANSI code page (cp1252), which has no CJK, so
+    writing such a title would raise UnicodeEncodeError. plain_field doubles
+    literal backslashes, so an escape such as ``\\u6771`` stays unambiguous.
+    """
+    if not encoding:
+        return text
+    try:
+        return text.encode(encoding, "backslashreplace").decode(encoding)
+    except LookupError:
+        return text
+
+
 def _write_plain(lines: Sequence[Sequence[Any]]) -> None:
+    encoding = getattr(sys.stdout, "encoding", None)
     for fields in lines:
-        click.echo("\t".join(plain_field(value) for value in fields), color=False)
+        line = "\t".join(plain_field(value) for value in fields)
+        click.echo(_encodable(line, encoding), color=False)
 
 
 def emit_list(
