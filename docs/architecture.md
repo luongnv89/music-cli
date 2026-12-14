@@ -52,7 +52,7 @@ graph TB
 
 | Component | Module | Responsibility |
 |-----------|--------|----------------|
-| CLI | `cli/` | User commands (one module per command group), daemon lifecycle in `cli/runtime.py` |
+| CLI | `cli/` | User commands (one module per command group), daemon lifecycle in `cli/runtime.py`; shared terminal theme and rendering in `cli/style.py`, `cli/render.py`, `cli/output.py` (`--format` text/JSON/piped records) and `cli/progress.py` |
 | Client | `client.py` | IPC communication with daemon |
 | Daemon | `daemon.py` | Background process, command routing |
 | Player | `player/` | Audio playback via ffplay |
@@ -198,13 +198,13 @@ created by `music_cli/config.py`.
 ### Required
 - Python 3.12+ (`pyproject.toml:10`)
 - FFmpeg (ffplay)
-- click, tomli-w (`pyproject.toml:33-38`)
+- click, tomli-w, rich >= 13 (`pyproject.toml:35-42`)
 
 ### Optional (AI Mode)
-- PyTorch, transformers, diffusers >= 0.39.0, scipy, tqdm (`pyproject.toml:41-49`)
-- MiniMax Music 3 uses the pinned `[minimax]` extra (`pyproject.toml:51-57`)
-- YouTube streaming uses yt-dlp >= 2026.7.4 (`pyproject.toml:58-62`)
-- Cloud studio (`mc cloud`, `mc studio`) uses the `[gmi]` extra: keyring >= 24, httpx >= 0.27 (`pyproject.toml:65-68`)
+- PyTorch, transformers, diffusers >= 0.39.0, scipy, tqdm (`pyproject.toml:45-53`)
+- MiniMax Music 3 uses the pinned `[minimax]` extra (`pyproject.toml:55-61`)
+- YouTube streaming uses yt-dlp >= 2026.7.4 (`pyproject.toml:62-66`)
+- Cloud studio (`mc cloud`, `mc studio`) uses the `[gmi]` extra: keyring >= 24, httpx >= 0.27 (`pyproject.toml:69-72`)
 
 ## Design Decisions
 

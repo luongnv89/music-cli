@@ -102,12 +102,13 @@ mc status           # What's playing (add --quote for a music quote)
 |---------|---------|
 | **Background daemon** | Music survives terminal closes and IDE restarts |
 | **100 radio stations** | Lo-fi, synthwave, jazz, classical, rock, hip-hop, news, plus French, Spanish, Italian, German, Dutch, Portuguese, Asian and world stations — no account needed (100 pre-configured, `music_cli/config.py:207-384`) |
-| **AI music generation** | MusicGen, AudioLDM, Bark — generate unique tracks from text prompts |
+| **AI music generation** | MusicGen, AudioLDM, Bark — generate unique tracks from text prompts, or send them to a remote ACE Music service with `mc ai play -m ace-music-v1-flash` (no local AI models needed; see [ACE Music](docs/ACE_MUSIC.md)) |
 | **AI studio** | `mc studio build brief.yaml` turns a written brief into a mixed, captioned `premiere.mp4` with MiniMax models on GMI Cloud; `mc studio revise` changes it in plain words (needs the `[gmi]` extra and a GMI Cloud key; `music_cli/cli/studio.py`) |
 | **YouTube audio** | Paste a URL, stream audio via yt-dlp→ffplay. Played videos are kept in a replay history (`mc yt`) for one-command replay (`music_cli/youtube_history.py:92-104`) |
 | **Context-aware** | Auto-selects music based on time of day and your mood |
 | **Local MP3 playback** | Shuffle your own library with `--auto` |
 | **Inspirational quotes** | `mc status --quote` adds a random music quote to the dashboard |
+| **Script-friendly output** | `mc --format json <command>` or a pipe gives stable JSON or tab-separated records; save defaults in the `[display]` table of `config.toml` or set `MC_FORMAT` / `MC_THEME` per session (see **Output Formats & Scripting**) |
 | **Cross-platform** | Linux, macOS, Windows 10+ |
 
 ## Get Started in 30 Seconds
@@ -232,7 +233,7 @@ The base install is tiny. The `[ai]` extra downloads ~5GB (PyTorch + HuggingFace
 music-cli is not a replacement for your music library. It's a lightweight, terminal-native player for background music while coding. No browser tabs, no electron apps, no accounts.
 
 **Is it actively maintained?**
-Yes. The latest release is v0.12.0 (`music_cli/__init__.py:3`). Check the [changelog](CHANGELOG.md) for recent updates.
+Yes. The latest release is v0.13.0 (`music_cli/__init__.py:3`). Check the [changelog](CHANGELOG.md) for recent updates.
 
 **Can I add my own radio stations?**
 Absolutely. Run `mc radio add` or edit `~/.config/music-cli/radios.txt` directly. Format: `Station Name|stream-url`.

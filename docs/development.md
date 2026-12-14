@@ -50,6 +50,9 @@ music-cli/
 │   │   ├── youtube.py         # yt replay-history subcommands
 │   │   ├── ai.py / ai_models.py  # ai generation and model management
 │   │   ├── history.py / misc.py / daemon_cmds.py / runtime.py / common.py
+│   │   ├── style.py / render.py  # shared theme + responsive panels, tables, meters
+│   │   ├── output.py          # --format text|json emitters and piped records
+│   │   ├── progress.py        # elapsed-time line on interactive stderr
 │   ├── client.py              # IPC client
 │   ├── daemon.py              # Background daemon
 │   ├── daemon_handlers.py     # Daemon command handlers (@handles registry)
@@ -136,7 +139,7 @@ python -m build
 twine check dist/*
 
 # Install locally built package
-pip install dist/coder_music_cli-0.12.0-py3-none-any.whl
+pip install dist/coder_music_cli-0.13.0-py3-none-any.whl
 ```
 
 `tests/test_packaging.py` checks the wheel. The default test run builds it offline from a clean copy of the sources and checks that it ships every module and nothing else, declares both `mc` and `music-cli`, and carries the dependencies and metadata from `pyproject.toml`. With `MC_TEST_WHEEL_INSTALL=1` (needs a package index) it also installs the wheel and its runtime dependencies into a fresh virtual environment and runs the installed commands from outside the checkout: versions, grouped help, every command group's `-h`, `mc mood`, `mc radio list`, `mc config` as text, piped and JSON, `MC_FORMAT` and `MC_THEME`, and the Bash, Zsh and Fish completion scripts. Set `MC_TEST_WHEEL` to check a wheel you already built; CI's build job does this with the `dist/*.whl` from `python -m build`:
@@ -146,7 +149,7 @@ pip install dist/coder_music_cli-0.12.0-py3-none-any.whl
 .venv/bin/pytest -q -p no:cacheprovider tests/test_packaging.py -o addopts=""
 
 # Install the built wheel in isolation and run the installed CLI
-MC_TEST_WHEEL=dist/coder_music_cli-0.12.0-py3-none-any.whl MC_TEST_WHEEL_INSTALL=1 \
+MC_TEST_WHEEL=dist/coder_music_cli-0.13.0-py3-none-any.whl MC_TEST_WHEEL_INSTALL=1 \
   .venv/bin/pytest -q -p no:cacheprovider tests/test_packaging.py -o addopts=""
 ```
 
@@ -330,10 +333,10 @@ Two workflows live in `.github/workflows/`:
 # Update version in BOTH places:
 #   music_cli/__init__.py (__version__) and pyproject.toml ([project].version)
 # Commit changes
-git add -A && git commit -m "Bump version to 0.12.0"
+git add -A && git commit -m "Bump version to 0.13.0"
 
 # Create and push tag — release.yml does the rest
-git tag v0.12.0
+git tag v0.13.0
 git push origin main --tags
 ```
 
