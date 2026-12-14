@@ -717,6 +717,7 @@ Error: 'mc mood' does not support --format json; use --format text.
 **Tab-separated records.** On a pipe, commands that produce structured results write one record per line, with fields separated by a tab and no header row. Field order is fixed, but JSON is the better contract when you need field names. Inside a field:
 
 - a backslash is written `\\`, a tab `\t`, a newline `\n`, a carriage return `\r`, and other control characters `\xNN`, so a record never spans two lines;
+- a character the stdout encoding cannot write (such as CJK on a Windows pipe, which uses the ANSI code page, for example cp1252) is written as a `\xNN`, `\uXXXX` or `\UXXXXXXXX` escape instead of failing; set `PYTHONUTF8=1` to get the characters themselves;
 - `true`/`false` are booleans, and an empty field is a missing value (`null` in JSON);
 - lists and objects are written as JSON text.
 

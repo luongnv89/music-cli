@@ -210,14 +210,16 @@ def emit_completion(
 
     On a pipe the optional *tip* goes to stderr, so stdout holds only records.
     """
-    from .output import echo_err, plain_field
+    from .output import echo_err, write_plain
     from .style import get_caps, make_console
 
     record = completion_record(response, index=index, prompt=prompt)
     if not get_caps().is_tty:
-        for key in COMPLETION_KEYS:
-            if key != "index" or record[key] is not None:
-                click.echo(f"{key}\t{plain_field(record[key])}", color=False)
+        write_plain(
+            [key, record[key]]
+            for key in COMPLETION_KEYS
+            if key != "index" or record[key] is not None
+        )
         if tip is not None:
             echo_err(f"Tip: {tip[0]} {tip[1]}".rstrip())
         return

@@ -19,11 +19,10 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-import click
 from rich.console import Group, RenderableType
 from rich.text import Text
 
-from music_cli.cli.output import emit_json, is_json, plain_field
+from music_cli.cli.output import emit_json, is_json, write_plain
 from music_cli.cli.render import ActionLine, KeyValues, Meter, Panel, literal
 from music_cli.cli.style import TerminalCaps, get_caps, make_console
 
@@ -211,7 +210,6 @@ def emit_status(response: Mapping[str, Any], quote: str | None = None) -> None:
         return
     caps = get_caps()
     if not caps.is_tty:
-        for key, value in plain_records(record):
-            click.echo(f"{key}\t{plain_field(value)}", color=False)
+        write_plain(plain_records(record))
         return
     make_console().print(build_dashboard(record, caps))
