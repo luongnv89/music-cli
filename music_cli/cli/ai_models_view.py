@@ -24,8 +24,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import click
-
 if TYPE_CHECKING:
     from rich.console import RenderableType
     from rich.text import Text
@@ -260,14 +258,12 @@ def build_inventory(models: Sequence[ModelInfo], default_id: str | None) -> Rend
 
 def emit_inventory(models: Sequence[ModelInfo], default_id: str | None) -> None:
     """Write the inventory as tab-separated records on a pipe, else the panels."""
-    from .output import echo_err, plain_field
+    from .output import echo_err, write_plain
     from .style import get_caps, make_console
 
     if not get_caps().is_tty:
-        for model in models:
-            record = model_record(model)
-            fields = (plain_field(record[key]) for key in RECORD_KEYS)
-            click.echo("\t".join(fields), color=False)
+        records = (model_record(model) for model in models)
+        write_plain([record[key] for key in RECORD_KEYS] for record in records)
         if not models:
             echo_err(EMPTY_MESSAGE)
             echo_err(EMPTY_HINT)

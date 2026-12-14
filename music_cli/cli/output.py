@@ -29,7 +29,7 @@ from __future__ import annotations
 import contextlib
 import json
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, NoReturn
 
 import click
@@ -126,7 +126,12 @@ def _encodable(text: str, encoding: str | None) -> str:
         return text
 
 
-def _write_plain(lines: Sequence[Sequence[Any]]) -> None:
+def write_plain(lines: Iterable[Sequence[Any]]) -> None:
+    """Write each field list as one tab-separated plain record on stdout.
+
+    Every piped record writer goes through here, so each field is escaped by
+    plain_field and each line is made writable in the stdout encoding.
+    """
     encoding = getattr(sys.stdout, "encoding", None)
     for fields in lines:
         line = "\t".join(plain_field(value) for value in fields)
@@ -152,7 +157,7 @@ def emit_list(
         return
     keys = _keys(rows, columns)
     if not get_caps().is_tty:
-        _write_plain([[row.get(key) for key in keys] for row in rows])
+        write_plain([[row.get(key) for key in keys] for row in rows])
         return
     if not rows:
         if empty is not None:
@@ -170,7 +175,7 @@ def emit_object(record: Record, *, title: str | None = None) -> None:
         emit_json(data)
         return
     if not get_caps().is_tty:
-        _write_plain([[key, value] for key, value in data.items()])
+        write_plain([[key, value] for key, value in data.items()])
         return
     body = KeyValues((_header(key), _cell(value)) for key, value in data.items())
     make_console().print(Panel(body, title) if title is not None else body)

@@ -124,7 +124,7 @@ class _PathRows:
 @main.command("config")
 def show_config():
     """Show configuration, library and runtime paths."""
-    from .output import emit_json, is_json, plain_field
+    from .output import emit_json, is_json, write_plain
     from .render import Panel
     from .style import get_caps, make_console
 
@@ -133,9 +133,11 @@ def show_config():
         emit_json(groups)
         return
     if not get_caps().is_tty:
-        for group, values in groups.items():
-            for key, value in values.items():
-                click.echo(f"{group}.{key}\t{plain_field(value)}", color=False)
+        write_plain(
+            [f"{group}.{key}", value]
+            for group, values in groups.items()
+            for key, value in values.items()
+        )
         return
     console = make_console()
     for group, (title, fields) in CONFIG_GROUPS.items():

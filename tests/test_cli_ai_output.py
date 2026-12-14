@@ -429,6 +429,13 @@ class TestGenerationProgress:
             prompt=None, duration=15, mood=None, model=None, lyrics=None
         )
 
+    def test_cp1252_pipe_escapes_what_it_cannot_write(self, client) -> None:
+        """#218: a Windows pipe is cp1252; the CJK in the prompt must not raise."""
+        result = CliRunner(charset="cp1252").invoke(main, ["ai", "play"])
+        assert result.exit_code == 0, result.exception
+        escaped = LONG_PROMPT.encode("cp1252", "backslashreplace").decode("cp1252")
+        assert f"prompt\t{escaped}" in result.stdout.splitlines()
+
     def test_no_tip_for_a_chosen_duration(self, runner, client) -> None:
         result = runner.invoke(main, ["ai", "play", "-d", "30"])
         assert result.exit_code == 0
@@ -871,6 +878,13 @@ class TestModelList:
         ]
         assert records["ace-music-v1-flash"][2:7] == ["remote", "false", "true", "", "none"]
         assert result.stderr == ""
+
+    def test_cp1252_pipe_escapes_what_it_cannot_write(self, manager) -> None:
+        """#218: a model description in CJK must not raise on a cp1252 pipe."""
+        manager.state["zz-cjk"] = model_info("zz-cjk", description=chr(0x6771) + chr(0x4EAC))
+        result = CliRunner(charset="cp1252").invoke(main, ["ai", "model", "list"])
+        assert result.exit_code == 0, result.exception
+        assert plain(result.stdout)["zz-cjk"][-1] == "\\u6771\\u4eac"
 
     def test_terminal_gets_the_grouped_inventory(self, runner, manager, terminal) -> None:
         result = runner.invoke(main, ["ai", "model", "list"])

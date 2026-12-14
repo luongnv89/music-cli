@@ -277,6 +277,14 @@ class TestCli:
         assert "state\tplaying" in lines and "artist\tSomaFM" in lines
         assert "auto_play\tfalse" in lines and "volume\t80" in lines
 
+    def test_cp1252_pipe_escapes_what_it_cannot_write(self, client) -> None:
+        """#218: a CJK title must not raise on a Windows cp1252 pipe."""
+        client.status.return_value = {**PLAYING, "track": {**PLAYING["track"], "title": LONG_TITLE}}
+        result = CliRunner(charset="cp1252").invoke(main, ["status"])
+        assert result.exit_code == 0, result.exception
+        escaped = LONG_TITLE.encode("cp1252", "backslashreplace").decode("cp1252")
+        assert f"title\t{escaped}" in result.stdout.splitlines()
+
     def test_plain_records_of_an_empty_status(self) -> None:
         pairs = dict(plain_records(status_record({"state": "stopped"})))
         assert pairs["title"] is None and pairs["volume"] is None

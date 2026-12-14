@@ -172,6 +172,13 @@ class TestConfigPlain:
         assert lines["configuration.config_dir"] == WIN_DIR.replace("\\", "\\\\")
         assert lines["runtime.ipc_address"] == "tcp://127.0.0.1:44556"
 
+    def test_cp1252_pipe_escapes_what_it_cannot_write(self, monkeypatch) -> None:
+        """#218: a CJK home directory must not raise on a Windows cp1252 pipe."""
+        fake_paths(monkeypatch, "/home/" + chr(0x6771) + chr(0x4EAC))
+        result = CliRunner(charset="cp1252").invoke(main, ["config"])
+        assert result.exit_code == 0, result.exception
+        assert "configuration.config_dir\t/home/\\u6771\\u4eac" in result.stdout.splitlines()
+
 
 class TestConfigTerminal:
     @pytest.mark.parametrize("columns", [120, 60, 40, 24])
